@@ -103,9 +103,10 @@ MAESTRO_LABELS = {
 }
 ATLAS_LABELS = {
     "AML.T0010": "AI Supply Chain Compromise", "AML.T0024": "Exfiltration via AI Inference API",
+    "AML.T0031": "Erode AI Model Integrity", "AML.T0034": "Cost Harvesting",
     "AML.T0051": "LLM Prompt Injection", "AML.T0051.000": "Direct Prompt Injection",
     "AML.T0051.001": "Indirect Prompt Injection", "AML.T0086": "Exfiltration via AI Agent Tool Invocation",
-    "AML.T0110": "AI Agent Tool Poisoning",
+    "AML.T0053": "AI Agent Tool Invocation", "AML.T0110": "AI Agent Tool Poisoning",
 }
 
 

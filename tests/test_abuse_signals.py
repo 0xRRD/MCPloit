@@ -1,6 +1,6 @@
 """Unit tests for mcploit.abuse_signals (pure marker/url/schema helpers, no network).
 
-Locks in recall of each marker family AND the zero-FP EXCLUSIONS that keep the sampling/elicitation
+Locks in recall of each marker family AND the EXCLUSIONS that keep the sampling/elicitation
 depth detectors from over-firing (spec-allowed name/email/username are NOT sensitive; benign task text
 is not injection; a plain HTTPS URL is not dangerous)."""
 import os

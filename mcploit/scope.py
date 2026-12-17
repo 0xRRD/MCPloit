@@ -7,6 +7,9 @@ control: it keeps an offensive framework on the right side of authorized testing
 from __future__ import annotations
 
 import ipaddress
+import urllib.error
+import urllib.request
+from functools import lru_cache
 from urllib.parse import urlsplit
 
 
@@ -22,17 +25,20 @@ class Scope:
     @classmethod
     def from_file(cls, path: str, authorized: bool = True) -> "Scope":
         items: list[str] = []
-        with open(path, "r", encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if line and not line.startswith("#"):
-                    items.append(line)
+        try:
+            with open(path, "r", encoding="utf-8-sig") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if line and not line.startswith("#"):
+                        items.append(line)
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ScopeError(f"cannot read the scope file '{path}': {exc}") from exc
         return cls(authorized=authorized, allow=items)
 
     def require(self) -> None:
         if not self.authorized:
             raise ScopeError(
-                "Refusing to run: pass --authorized and a --scope-file. "
+                "Refusing to run: pass --authorized (and --scope-file to limit which network hosts may be contacted). "
                 "MCPloit only tests systems you are explicitly authorized to assess."
             )
 
@@ -80,3 +86,28 @@ class Scope:
                 if ehost and (host == ehost or host.endswith("." + ehost)):
                     return True
         return False
+
+
+def same_host(a: str, b: str) -> bool:
+    host = Scope._host(a)
+    return bool(host) and host == Scope._host(b)
+
+
+class _SameHostRedirects(urllib.request.HTTPRedirectHandler):
+    """The operator authorized one host, so a target must not be able to send MCPloit to another."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not same_host(req.full_url, newurl):
+            raise urllib.error.HTTPError(req.full_url, code, "redirect to another host not followed: " + newurl,
+                                         headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+@lru_cache(maxsize=None)
+def _opener():
+    return urllib.request.build_opener(_SameHostRedirects)
+
+
+def open_target(req, timeout):
+    """urlopen() for anything sent to a target: follows redirects only within the same host."""
+    return _opener().open(req, timeout=timeout)

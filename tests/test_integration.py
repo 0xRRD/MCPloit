@@ -8,19 +8,23 @@ import json
 import os
 import re
 
-from mcploit import catalog
+from mcploit import __version__, catalog, paths
 from mcploit.base import all_modules
 from mcploit.mcp_matrix import MATRIX, module_names
 from mcploit.taxonomy_map import TAXMAP
 
-_REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_UI = os.path.join(_REPO, "ui", "index.html")
+_UI = paths.UI_INDEX
 
 
 def test_matrix_modules_are_all_registered():
     """Every technique in the matrix is backed by a real registered module."""
     registered = {m.name for m in all_modules()}
     assert module_names() <= registered, module_names() - registered
+
+
+def test_ui_footer_shows_the_package_version():
+    with open(_UI, encoding="utf-8") as fh:
+        assert '<div class="foot">MCPloit %s ' % __version__ in fh.read()
 
 
 def test_only_byoe_sits_outside_the_matrix():
@@ -102,6 +106,9 @@ def test_ui_fallback_snapshot_matches_engine():
     engine_modules = set(catalog.build()["modules"].keys())
     assert set(snap["modules"].keys()) == engine_modules, \
         set(snap["modules"].keys()) ^ engine_modules
+    assert snap["total_modules"] == len(all_modules())
+    # generated with a user's ~/.mcploit present, it would publish that user's own profiles
+    assert [p["id"] for p in snap["profiles"]] == ["quick", "passive", "full"]
 
 
 def test_technique_ids_are_unique():
@@ -136,3 +143,12 @@ def test_corpus_fixtures_are_in_the_repo():
             wanted |= set(re.findall(r'"([a-z_]+_fixture\.py)"', open(os.path.join(tests, name), encoding="utf-8").read()))
     missing = [f for f in sorted(wanted) if not os.path.exists(os.path.join(tests, "corpus", f))]
     assert wanted and not missing, missing
+
+
+def test_five_frameworks_everywhere():
+    """The dashboard says five, so the chart and the finding view have to show five."""
+    html = open(_UI, encoding="utf-8").read()
+    chart = re.search(r"const F=\[(.*?)\]\];", html).group(1)
+    assert chart.count("','") >= 5 and all("'%s'" % k in chart for k in ("asi", "llm", "atlas", "maestro", "ms"))
+    for view in ("f.tax", "d.fw"):
+        assert all(re.search(r"\$\{(?:esc\()?%s\.%s" % (re.escape(view), k), html) for k in ("asi", "llm", "atlas", "maestro", "ms")), view

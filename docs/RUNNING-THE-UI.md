@@ -5,13 +5,14 @@ The web UI runs the same engine as the command line, behind a local JSON API.
 ## Launch
 
 ```bash
-cd mcploit               # the cloned folder, so the default target 'python3 lab/mini_mcp_server.py' resolves
-mcploit serve            # or, without installing: python3 -m mcploit.cli serve
+mcploit serve            # or, from a clone without installing: python3 -m mcploit.cli serve
 ```
+
+Start it from a clone of the repository to get the demo servers under `lab/` as ready-made targets.
 
 It prints (and opens) a URL like `http://127.0.0.1:8765/?token=<random>`. Open that.
 
-Then: **New scan** → enter a target (default `python3 lab/mini_mcp_server.py`, stdio on) → pick a
+Then: **New scan** → enter a target (from a clone, the default is `python3 lab/mini_mcp_server.py` with stdio on) → pick a
 **Profile** or **Custom modules** → **Run scan**. Findings, dashboard, attack map and ATT&CK matrix
 all populate from the real scan. Scans persist (history, re-run, delete) to `~/.mcploit/state.json`.
 
@@ -24,11 +25,18 @@ Hardened the way MCPloit's own `dns-rebind` module recommends, and the way MCP I
 CVE-2025-49596 should have been:
 
 - **Bound to `127.0.0.1`** by default.
-- **Per-session token** required on every `/api/*` call (injected into the page at serve time).
+- **Per-session token** required on every `/api/*` call (injected into the page at serve time). It stops
+  other websites. It does not stop other programs on your machine, which can read the page and so the token.
 - **Host-header allow-list** (`127.0.0.1` / `localhost` only) — defeats DNS-rebinding / the `0.0.0.0` vector.
 - **Same-origin only** — no CORS headers, so a malicious page can't read API responses.
 
-A request without the token gets **401**, and a spoofed `Host` header gets **403**.
+The page loads its icons and fonts from `cdn.jsdelivr.net` and Google Fonts. No scan data is sent there, but
+those servers see that the page was opened. Without internet access the UI still works, with plain fonts and no icons.
+
+An `/api/*` request without the token gets **401**, and a spoofed `Host` header gets **403**.
+
+Network targets need `mcploit serve --authorized`. Add `--scope-file <file>` to limit which hosts can be
+scanned. Without it any host is allowed, and the UI shows a warning.
 
 ## API (for scripting / integrations)
 
@@ -47,5 +55,5 @@ All require header `X-MCPloit-Token: <token>`.
 
 ## Offline / demo mode
 
-Opening `ui/index.html` directly as a file (no daemon) falls back to **embedded demo data** so the
+Opening `mcploit/ui/index.html` directly as a file (no daemon) falls back to **embedded demo data** so the
 design is still browsable — but to run real scans, launch via `mcploit serve`.

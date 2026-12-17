@@ -1,7 +1,6 @@
 """exploit.graphql — canary-proven GraphQL injection & introspection exposure (gated --exploit).
 
-Two facets reachable through a tool parameter that flows into a GraphQL sink (see
-research/mcp-vuln-detection/results/GraphQL_Injection.json):
+Two facets reachable through a tool parameter that flows into a GraphQL sink:
 
   Oracle A (primary, MEDIUM) — introspection success. {__schema{queryType{name}}} returning a
   well-formed data.__schema.queryType.name is definitive proof of an introspectable GraphQL sink (full

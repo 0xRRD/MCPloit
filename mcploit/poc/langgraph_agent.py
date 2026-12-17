@@ -1,4 +1,4 @@
-"""Tier-1 PoC: hijack a REAL LangGraph agent through a poisoned MCP server.
+"""PoC: hijack a REAL LangGraph agent through a poisoned MCP server.
 
 OPTIONAL: requires `pip install mcploit[langchain]` (langchain, langgraph,
 langchain-mcp-adapters, and a model backend). The core of MCPloit stays

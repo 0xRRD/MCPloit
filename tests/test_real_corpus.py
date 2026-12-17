@@ -1,10 +1,11 @@
 """Real-community-server precision/recall regression guard.
 
 These fixtures are frozen tool-metadata snapshots of 17 real MCP servers pulled from
-PyPI (mcp-server-time, wikipedia-mcp, mcp-server-calculator, mcp-simple-openai-assistant,
-mcp-server-sqlite, mcp-python-interpreter, ...). They are the ground truth behind the
-"false positives on benign servers = 0" claim — measured against real servers, not just
-the adversarial lab fixtures.
+PyPI. Eight are benign (calculator, duckduckgo, fetch, pubmed, tavily, time, wikipedia,
+yahoo-finance) and must raise nothing at MEDIUM or above; nine are powerful by design
+(SQL, Cypher, Python execution, file edits, ...) and are expected to be flagged. The
+heuristics were tuned on these same servers and only the passive modules run here, so this
+is a regression test, not a measured false-positive rate.
 
 Two heuristic false-positive drivers were found and fixed against this corpus:
   * mcp.leastpriv flagged benign `query`/`expression` params and web-fetch verbs, and

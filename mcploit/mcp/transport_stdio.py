@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import subprocess
 import threading
 import time
@@ -18,6 +19,16 @@ import time
 MAX_LINE = 1_000_000      # bytes per line (a giant single line is truncated, then skipped)
 MAX_MSGS = 10_000         # unrelated messages tolerated before giving up (notification flood)
 _READ_AHEAD = 64          # lines buffered before the server is made to wait
+
+
+# An argument wrapped in quotes (also after `--name=`), else a run of non-spaces taken exactly as written.
+_ARGUMENT = re.compile(r"""(?P<name>[^\s"'=]+=)?(?P<quote>["'])(?P<text>.*?)(?P=quote)(?=\s|$)|\S+""")
+
+
+def split_command(command: str) -> list[str]:
+    """Split a launch command into arguments. Quotes group only when they wrap a whole argument, so
+    backslashes, apostrophes in a path and inline JSON such as --opts={"a":1} pass through unchanged."""
+    return [(m["name"] or "") + m["text"] if m["quote"] else m[0] for m in _ARGUMENT.finditer(command)]
 
 
 def _pump(stdout, lines: queue.Queue, closed: threading.Event) -> None:

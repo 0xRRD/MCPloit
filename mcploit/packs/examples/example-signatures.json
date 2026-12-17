@@ -1,6 +1,6 @@
 {
   "id": "example-custom-signatures",
-  "description": "Example BYOE signature pack. Copy this file, edit the rules, and load it with `mcploit run <target> --signatures path/to/your-pack.json` (or drop it in packs/signatures/). Each rule runs MCPloit's deterministic detection engine over the chosen targets.",
+  "description": "Example BYOE signature pack. Copy this file, edit the rules, and load it with `mcploit run <target> --signatures path/to/your-pack.json` (or drop it in ~/.mcploit/signatures/). Each rule runs MCPloit's deterministic detection engine over the chosen targets.",
   "rules": [
     {
       "id": "custom-secrecy-phrase",

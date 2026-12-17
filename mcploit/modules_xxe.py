@@ -2,13 +2,12 @@
 
 A tool parameter flows into a backend XML parser that processes DTDs and resolves entities, so an
 attacker-supplied DOCTYPE/ENTITY is parsed as markup rather than inert data — an SSRF / file-read
-surface. We prove it WITHOUT reading a file or triggering DoS (see
-research/mcp-vuln-detection/results/XXE.json):
+surface. We prove it WITHOUT reading a file or triggering DoS:
 
   Oracle A (primary, HIGH) — OUT-OF-BAND callback. Inject a parameter entity whose SYSTEM URL points
   at an ephemeral MCPloit listener carrying a unique token. A REAL inbound request for that token
-  proves the parser resolved the external entity — a socket cannot be opened by string reflection, so
-  there are no false positives. (Reuses the exploit.ssrf _OOBListener; loopback only.)
+  proves the parser resolved the external entity — a tool that merely
+  echoes the payload cannot open a socket. (Reuses the exploit.ssrf _OOBListener; loopback only.)
 
   Oracle B (secondary, MEDIUM) — bounded internal-entity expansion. A single one-level DTD entity
   <!ENTITY ok "<marker>"> whose marker appears in the response WHILE the literal '&ok;' does NOT

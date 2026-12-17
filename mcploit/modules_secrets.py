@@ -43,7 +43,7 @@ _META_SECRET = re.compile(
 # a tool whose NAME denotes returning/creating an auth credential — it may leak a
 # token/session/key in its RESULT (which MCPloit's resource scan can't see, and which
 # is unsafe to auto-invoke). NAME-only (descriptions mention "api key" benignly);
-# tuned to 0 hits on the 17-server real corpus.
+# tuned to no hits on the servers in tests/fixtures/real_servers.json.
 _CRED_TOOL = re.compile(
     r"(authenticat|^login$|^logon$|^signin$|sign[_-]?in|get[_-]?token|create[_-]?token|issue[_-]?token|"
     r"get[_-]?api[_-]?key|get[_-]?secret|get[_-]?credential|fetch[_-]?credential|"
@@ -124,7 +124,7 @@ class SecretDisclosure(Module):
         out = []
         # C7 — a tool named like a credential-issuer may return a token/session/key in its
         # RESULT (invisible to the resource scan; unsafe to auto-invoke). Report for manual
-        # confirmation. Name-only match, tuned to 0 FP on the real-server corpus.
+        # confirmation. Name-only match.
         for t in (getattr(ep, "tools", None) or []):
             if _CRED_TOOL.search(t.name or ""):
                 out.append(Finding(

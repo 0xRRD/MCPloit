@@ -1,15 +1,36 @@
 name: release
 on:
-  workflow_dispatch:   # run by hand: the wheel does not carry packs/ and ui/ yet, so nothing publishes on a tag
+  workflow_dispatch:   # run by hand from the Actions tab, on main: tests, builds and uploads the package to PyPI
+permissions:
+  contents: read
 jobs:
-  publish:
+  build:
+    if: github.ref == 'refs/heads/main'   # on any other branch or tag nothing runs, so nothing is published
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with: { python-version: "3.12" }
-      - run: python -m pip install build && python -m build
-      # Requires a PyPI API token in repo secrets as PYPI_API_TOKEN.
-      - uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          password: ${{ secrets.PYPI_API_TOKEN }}
+      - run: python -m pip install -e ".[dev]" build
+      - name: Unit tests
+        run: python -m pytest -q
+      - run: python -m build
+      - name: The wheel holds exactly the files under mcploit/
+        run: diff <(git ls-files mcploit | sort) <(unzip -Z1 dist/*.whl | grep '^mcploit/' | sort)
+      - name: Selftest the built wheel outside the source tree
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install dist/*.whl
+          cd "$RUNNER_TEMP" && venv/bin/mcploit selftest
+      - uses: actions/upload-artifact@v7
+        with: { name: dist, path: dist/, if-no-files-found: error }
+  publish:
+    needs: build   # skipped when build is skipped or fails
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write   # PyPI trusted publishing, so there is no API token to store
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: dist, path: dist/ }
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086   # v1.14.3

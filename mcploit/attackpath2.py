@@ -22,6 +22,8 @@ from __future__ import annotations
 import re
 from collections import Counter
 
+from .triage import SUPPRESSED
+
 # ---- capability vocabulary (the "facts" that accumulate monotonically) -------
 REACH = "reach"                 # attacker can talk to the MCP server (INITIAL)
 RECON = "recon"                 # knows catalog / internals
@@ -77,7 +79,7 @@ def _conf(confirmation, posture=False):
     discounted."""
     if confirmation == "canary-confirmed":
         return 1.0
-    if confirmation == "manual-confirm-required":
+    if confirmation in ("manual-confirm-required", "manual-pending"):
         return 0.6
     return 0.45 if posture else 0.85
 
@@ -158,9 +160,17 @@ def classify(f):
             return node("graphql-injection", {TOOL_ACCESS}, {FILE_READ}, objective=FILE_READ)
         return node("graphql-exposure", {TOOL_ACCESS}, {RECON}, tactic="Reconnaissance")
     if m == "exploit.ai":
-        # AI-targeted tier emits the same vclasses as the fixed exploit tier; classify by title.
+        # The AI tier proves the same classes as the fixed exploit tier; its title says which one.
         if _has(title, "request forgery", "ssrf"):
             return node("ssrf", {TOOL_ACCESS}, {INTERNAL}, objective=INTERNAL)
+        if _has(title, "path traversal", "file read"):
+            return node("path-traversal", {TOOL_ACCESS}, {FILE_READ}, objective=FILE_READ)
+        if _has(title, "external entity", "xxe"):
+            return node("xxe", {TOOL_ACCESS}, {FILE_READ, INTERNAL}, objective=FILE_READ)
+        if _has(title, "nosql injection"):
+            return node("nosqli", {TOOL_ACCESS}, {FILE_READ}, objective=FILE_READ)
+        if _has(title, "sql injection"):
+            return node("sqli", {TOOL_ACCESS}, {FILE_READ}, objective=FILE_READ)
         return node("rce", {TOOL_ACCESS}, {CODE_EXEC}, objective=CODE_EXEC)
     if m == "exploit.dangerous":
         return node("destructive-tool", {TOOL_ACCESS}, {DATA_DESTROY}, objective=DATA_DESTROY)
@@ -211,7 +221,8 @@ def build(findings):
     edges, objectives, derived chains, and the findings that are NOT attack steps (never dropped)."""
     nodes, non_chaining = {}, []
     for i, f in enumerate(findings):
-        spec = classify(f)
+        # a finding the analyst dismissed, or a check refuted, is not a step an attacker can take
+        spec = None if f.get("confirmation") in SUPPRESSED else classify(f)
         if spec is None:
             non_chaining.append(f)
             continue
@@ -221,6 +232,19 @@ def build(findings):
                     "confirmation": conf_val, "conf": _conf(conf_val, spec["posture"])}
 
     endpoints = sorted({n["endpoint"] for n in nodes.values()})
+    # A confirmed exploit is itself proof that its tool can be called. When no other finding explains
+    # how (a quick profile does not run the modules that would), add that direct call as the route, so
+    # a proven critical never ends up off the map.
+    for k, ep in enumerate(endpoints):
+        here = [n for n in nodes.values() if n["endpoint"] == ep]
+        if any(TOOL_ACCESS in n["provides"] and n["requires"] <= {REACH} for n in here):
+            continue
+        if any(n["module"].startswith("exploit.") and n["objective"] and TOOL_ACCESS in n["requires"]
+               and n["kind"] not in _SERVER_KINDS and n["confirmation"] == "canary-confirmed" for n in here):
+            nodes[len(findings) + k] = {
+                "kind": "direct-call", "requires": {REACH}, "provides": {TOOL_ACCESS}, "objective": None,
+                "posture": False, "tactic": "Initial Access", "idx": len(findings) + k, "title": "", "module": "",
+                "endpoint": ep, "severity": "info", "confirmation": "canary-confirmed", "conf": 1.0}
     enabled = set()
     prov_by_ep = {ep: {REACH} for ep in endpoints}     # attacker grants REACH per endpoint
     changed = True
@@ -378,13 +402,15 @@ def chokepoints(g, tool_id=None):
         if n["objective"] or not ({TOOL_ACCESS, STEER} & n["provides"]):
             continue
         routes.append(i)
+        if n["kind"] == "direct-call":
+            continue                       # nothing to fix on the route itself: the tools are the fix
         broke = len(base) - len(base & {tid(j) for j in _reach_objs(g, {i})})
         if broke > 0:
             single.append({"idx": i, "kind": n["kind"], "breaks": broke})
     return {"verdict": "single-cut" if single else "no-single-cut",
             "routes": len(routes), "route_kinds": [g["nodes"][i]["kind"] for i in routes],
             # break count desc, then CONTENT (kind, endpoint, title) so equal-break single-cuts on a
-            # multi-endpoint scan order deterministically — never by finding/idx order (R2 residual).
+            # multi-endpoint scan order deterministically — never by finding/idx order.
             "single": sorted(single, key=lambda x: (-x["breaks"], x["kind"],
                                                     g["nodes"][x["idx"]]["endpoint"], g["nodes"][x["idx"]]["title"])),
             "fix_objectives": sorted(base)}
@@ -405,7 +431,8 @@ _CAP_LABEL = {"code-exec": "RCE (code exec)", "data-destroy": "data destruction"
               "dos": "denial-of-wallet"}
 _ROUTE_LABEL = {"catalog-exposure": "unauth catalog exposure", "exec-reachable": "exec tool reachable (no auth)",
                 "unauth-reachable": "tool reachable (no auth)", "destructive-reachable": "destructive tool reachable",
-                "injection-vector": "prompt-injection vector", "authz-bypass": "broken function-level authz"}
+                "injection-vector": "prompt-injection vector", "authz-bypass": "broken function-level authz",
+                "direct-call": "direct call, proven by the exploit test"}
 
 
 def tool_of(title):
@@ -462,7 +489,7 @@ def graph_model(target, findings, tools=None):
         k = n["kind"]
         rec = uniq_routes.setdefault(k, {"kind": k, "label": _ROUTE_LABEL.get(k, k), "module": n["module"],
                                          "provides": sorted(n["provides"] & {TOOL_ACCESS, STEER, RECON}), "count": 0})
-        rec["module"] = min(rec["module"], n["module"])   # L-2: deterministic exemplar (not first-seen)
+        rec["module"] = min(rec["module"], n["module"])   # deterministic exemplar (not first-seen)
         rec["count"] += 1
     uniq_routes = sorted(uniq_routes.values(), key=lambda r: r["kind"])
 
@@ -475,7 +502,7 @@ def graph_model(target, findings, tools=None):
     chain_by_obj = {c["objective"]: c for c in g["chains"]}
     tool_findings = {}
     for f in findings:
-        t = _tool(f.get("title", ""))
+        t = None if f.get("confirmation") in SUPPRESSED else _tool(f.get("title", ""))
         if t:
             tool_findings.setdefault(t, []).append(_finfo(f))
 
@@ -488,7 +515,7 @@ def graph_model(target, findings, tools=None):
         cands_by_tool.setdefault(tool, []).append(
             {"tool": tool, "cap": n["objective"], "cap_label": _CAP_LABEL.get(n["objective"], n["objective"]),
              "proven": c["proven"], "sev": c["severity"], "score": c["score"], "idx": i,
-             # L-1: a server-scoped objective (secret leak, OAuth/session weakness, memory implant,
+             # a server-scoped objective (secret leak, OAuth/session weakness, memory implant,
              # egress flow) is not owned by one tool — flag it so the UI renders it separately
              # instead of putting a kind-slug in the tool column.
              "server_level": _server_level(i)})
@@ -525,7 +552,7 @@ def graph_model(target, findings, tools=None):
             continue
         context.append({"title": n["title"], "module": n["module"],
                         "provides": sorted(n["provides"]) or ["— nothing"]})
-    context.sort(key=lambda c: (c["module"], c["title"]))   # L-2: order-independent
+    context.sort(key=lambda c: (c["module"], c["title"]))   # order-independent
 
     # deterministic remediation: min-cut prescription + per-tool stored fixes
     route_labels = sorted({r["label"] for r in uniq_routes})
@@ -539,7 +566,7 @@ def graph_model(target, findings, tools=None):
                                "fix": (strong or {}).get("remediation", "")})
     total_obj = len(cp["fix_objectives"])        # distinct objective TOOLS, not finding-nodes
     n_route_classes = len(uniq_routes)           # distinct access-route CLASSES, not route-nodes
-    _pl = lambda n: "path" if n == 1 else "paths"
+    _pl = lambda n: "attack path" if n == 1 else "attack paths"
     if cp["verdict"] == "single-cut":
         b = cp["single"][0]["breaks"]
         presc = (("Single chokepoint: fix %s — it closes all %d %s." % (cp["single"][0]["kind"], total_obj, _pl(total_obj)))
@@ -555,7 +582,7 @@ def graph_model(target, findings, tools=None):
     remediation = {"prescription": presc, "priority_fixes": priority_fixes, "routes": route_labels}
 
     imp = impacts(g)
-    # M-1: report impact breadth as DISTINCT objective TOOLS per capability (not finding-nodes),
+    # Report impact breadth as DISTINCT objective TOOLS per capability (not finding-nodes),
     # and only for capabilities that survive per-tool dedup as a shown objective.
     tools_by_cap = {}
     for o in objectives:
@@ -578,7 +605,7 @@ def graph_model(target, findings, tools=None):
     return {"target": target, "n_findings": len(findings), "n_nonchaining": len(g["non_chaining"]),
             "context": context,
             "nonchaining": sorted(({"title": f.get("title", "") or "", "module": f.get("module", "") or ""} for f in g["non_chaining"]),
-                                  key=lambda x: (x["module"], x["title"])),   # L-2: order-independent
+                                  key=lambda x: (x["module"], x["title"])),   # order-independent
             "routes": uniq_routes, "objectives": objectives, "impacts": imp,
             "remediation": remediation, "ai_context": ai_context,
             "chokepoint": {"verdict": cp["verdict"], "n_routes": n_route_classes, "n_objectives": total_obj,

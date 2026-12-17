@@ -9,6 +9,10 @@ ATLAS and OWASP-ASI. Offered as a community starting point, not an official taxo
 Run it live: `mcploit matrix` (or `--format markdown`). ATLAS-subset heatmap:
 `mcploit coverage --format navigator`.
 
+The matrix in the web UI shows two more techniques, `MCP-T1115` (Cross-Server Tool Shadowing) and
+`MCP-T1304` (Multi-Turn Memory Poisoning). They are not scan modules, so they are not in the table
+below. Run them with `mcploit xserver` and `mcploit hijack --memory`.
+
 | Tactic | ID | Technique | MCPloit module | MITRE ATLAS | OWASP-ASI |
 |---|---|---|---|---|---|
 | Reconnaissance | `MCP-T1001` | Capability / Instruction Disclosure | `disclosure` | — | ASI03 |

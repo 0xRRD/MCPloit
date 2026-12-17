@@ -14,7 +14,7 @@ import json
 import os
 
 # client -> (list of candidate config paths, json key holding the server map)
-# Paths use ~ and env vars; both Linux and macOS locations are listed.
+# Paths use ~ and env vars. Where they differ, Linux, macOS and Windows locations are listed.
 _CLIENTS = {
     "Claude Desktop": (
         ["~/.config/Claude/claude_desktop_config.json",
@@ -32,7 +32,8 @@ _CLIENTS = {
         "mcpServers"),
     "VS Code": (
         ["~/.config/Code/User/mcp.json", "~/.config/Code/User/settings.json",
-         "~/Library/Application Support/Code/User/mcp.json"],
+         "~/Library/Application Support/Code/User/mcp.json",
+         "$APPDATA/Code/User/mcp.json", "$APPDATA/Code/User/settings.json"],
         "servers"),
     "Gemini CLI": (
         ["~/.gemini/settings.json"],

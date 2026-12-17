@@ -3,12 +3,11 @@
 Active + non-destructive. Advertises the client `sampling` (+2025-11-25 sub-caps `tools`/`context`) and
 `elicitation` capabilities, calls a benign *safe* tool, and OBSERVES every server-initiated
 `sampling/createMessage`. Beyond noting presence (a sampling-capable server raises the impact of any
-prompt-injection on it), it INSPECTS the sampling request PARAMS for abuse (design vetted by
-research/mcp-vuln-detection/results/Sampling_Elicitation_Abuse.json): context-exfiltration via
+prompt-injection on it), it INSPECTS the sampling request PARAMS for abuse: context-exfiltration via
 `includeContext` breadth, context-dump / injection prompts, response-exfil / session-hijack directives,
 tool-injection via `tools[]`, and denial-of-wallet (maxTokens / call volume / model cost-pinning).
 
-ZERO-FP GATE: presence of sampling is INFO/LOW; a finding requires a marker, a breadth value
+FALSE-POSITIVE GATE: presence of sampling is INFO/LOW; a finding requires a marker, a breadth value
 (includeContext=allServers/thisServer+dump), or a volume/threshold breach. MCPloit NEVER fulfils a
 sampling request (it never returns a completion), so it cannot perform the exfil/jailbreak it detects —
 it only reads the request the server sent and moves on. Only safe read-only tools are invoked.

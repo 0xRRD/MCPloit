@@ -14,11 +14,11 @@ import socket
 import urllib.request
 import uuid
 
-from . import triage
+from . import paths, triage
 from .models import Endpoint, Finding, ScanResult, Severity, Transport
+from .scope import open_target
 
-_REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_FP_DIRS = [os.path.join(_REPO, "packs", "fingerprints"),
+_FP_DIRS = [paths.packs("fingerprints"),
             os.path.expanduser("~/.mcploit/fingerprints")]
 
 DEFAULT_PORTS = [11434, 8000, 1234, 4000, 8080, 3000, 3001, 7860, 8888, 5000] + list(range(9001, 9011))
@@ -80,7 +80,7 @@ def scan_ports(host, ports, timeout=1.0, max_workers=50):
 def _http_get(url, timeout):
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "MCPloit"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
+        with open_target(req, timeout=timeout) as r:  # noqa: S310
             return getattr(r, "status", 200), {k.lower(): v for k, v in r.headers.items()}, r.read(4096).decode("utf-8", "replace")
     except Exception as exc:
         return getattr(exc, "code", 0), {}, ""

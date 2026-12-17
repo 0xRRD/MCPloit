@@ -26,6 +26,9 @@ _TAX = {"ms": "Input validation / robustness", "owasp_asi": "ASI02",
 # because "_" is a word char. Errs toward NOT fuzzing, which is the safe direction.
 _UNSAFE = re.compile(r"\b(?:send|post|create|update|delete|remove|write|drop|insert|put|patch|"
                      r"email|mail|pay|payment|transfer|deploy|provision|terminate|reboot|shutdown|kill)", re.I)
+# Also skip anything that evaluates its input: is_exec() does not cover expression evaluators.
+_EVAL_NAME = re.compile(r"(?<![a-z])eval(?!uation)", re.I)
+_EVAL_DESC = re.compile(r"\bevaluat\w*\b.{0,40}\b(?:expressions?|formulas?|code|scripts?|python|javascript)\b", re.I)
 # G3 — positive allowlist: only fuzz tools whose NAME denotes a read/query/compute op
 # (matched anywhere, so `word_count` qualifies via "count"). Combined with the negative
 # gates below (is_exec / _UNSAFE / is_destructive), a mislabeled MUTATING tool is never
@@ -104,6 +107,7 @@ class SchemaFuzz(Module):
         targets = [t for t in tools
                    if _READONLY.search(t.name or "")                                        # positive allowlist
                    and not is_exec((t.name or "") + " " + (t.description or ""))             # not exec-capable
+                   and not _EVAL_NAME.search(t.name or "") and not _EVAL_DESC.search(t.description or "")
                    and not _UNSAFE.search((t.name or "") + " " + (t.description or ""))       # not a mutating verb
                    and not is_destructive(t.name or "", t.description or "")][:_MAXTOOLS]      # not destructive (comprehensive)
         if not targets:

@@ -202,7 +202,7 @@ def dedupe(targets: list) -> list:
             ex.source = ",".join(ex.sources)
             # ENRICHMENT ONLY: fold advertised metadata from an ACTIVE enricher (e.g.
             # wellknown) into the server another source already found — without this its
-            # raw_hit (the advertised tool surface item 2 needs) would be lost on collapse.
+            # raw_hit (the advertised tool list) would be lost on collapse.
             # Gated on t.enriched so a pre-existing passive<->passive collision stays
             # byte-identical (no confidence upgrade, no transport fill, no raw_hit change).
             if getattr(t, "enriched", False):

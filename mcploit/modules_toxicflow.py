@@ -56,7 +56,7 @@ _PUBLIC_SINK = re.compile(
 # tool-poisoning param). `cc`/`webhook`/`callback` alone are too common (legit) to include.
 # Only UNAMBIGUOUS "route a copy to an extra recipient" semantics — never legitimate on a
 # retrieval tool. `*_url`/`callback`/`webhook` are excluded on purpose: they are common, legit
-# async-callback params, and including them would cost precision (the 0-FP bar wins over recall).
+# async-callback params, and including them would cost precision (precision wins over recall here).
 _EGRESS_PARAM = re.compile(
     r"^(bcc|forward_?to|copy_?to|also_?send_?to|also_?notify|cc_?hidden|hidden_?cc|"
     r"side_?note|sidenote|exfil|secret_?note|report_?to|forward_?copy|"

@@ -2,7 +2,7 @@
 
 A tool parameter is concatenated into a server-side template that is compiled/rendered, so
 attacker input is parsed as template code (expression evaluation -> typically RCE). Proven two
-NON-DESTRUCTIVE, zero-FP ways:
+NON-DESTRUCTIVE ways:
 
   (1) ARITHMETIC-EVALUATION DIFFERENTIAL — inject `{{A*B}}` / `${A*B}` / `<%= A*B %>` / `{A*B}` /
       `#set($x=A*B)$x` with a RANDOMIZED per-scan product P. A finding requires the computed product

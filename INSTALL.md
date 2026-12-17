@@ -2,48 +2,38 @@
 
 MCPloit is **pure Python 3.10+ with zero third-party runtime dependencies** — it runs anywhere Python does.
 
-## Quick install (from a clone)
+## Install from PyPI
 
 ```bash
-git clone https://github.com/0xRRD/MCPloit.git mcploit && cd mcploit
-python3 -m venv .venv && source .venv/bin/activate
-python3 -m pip install -e .        # installs the `mcploit` command
+pipx install mcploit
 mcploit selftest                   # should print: selftest: PASS
 ```
 
-The virtual environment matters on Ubuntu 23.04+, Debian 12+, Kali and Homebrew, where `pip` refuses to install into the system Python. If `venv` is missing on Debian or Ubuntu, run `sudo apt install python3-venv`.
+No `pipx`? Get it with `sudo apt install pipx` or `brew install pipx`, or use a virtual environment:
 
-On Windows (PowerShell):
-
-```powershell
-git clone https://github.com/0xRRD/MCPloit.git mcploit; cd mcploit
-py -3 -m venv .venv; .venv\Scripts\Activate.ps1
-python -m pip install -e .
-mcploit selftest
+```bash
+python3 -m venv .venv && source .venv/bin/activate      # Windows: py -3 -m venv .venv; .venv\Scripts\Activate.ps1
+python -m pip install mcploit
 ```
 
-Want to skip installing? Run it straight from the source tree, which needs no network at all:
+One of the two is required on Ubuntu 23.04+, Debian 12+, Kali and Homebrew, where `pip` refuses to install into the system Python. If `venv` is missing on Debian or Ubuntu, run `sudo apt install python3-venv`.
+
+The signature packs and the web UI are part of the package. The demo servers under `lab/` are not, so clone the repository if you want to practise on them.
+
+## Install from source
+
+```bash
+git clone https://github.com/0xRRD/MCPloit.git
+cd MCPloit
+./install.sh          # uses pipx if you have it, otherwise creates .venv (same as: make install)
+```
+
+On Windows, run `python -m pip install .` inside a virtual environment instead of `./install.sh`.
+
+To work on the code, use an editable install as described in [`CONTRIBUTING.md`](CONTRIBUTING.md). To skip installing altogether, run it straight from the source tree, which needs no network at all:
 
 ```bash
 python3 -m mcploit.cli selftest
-```
-
-## Isolated install (pipx)
-
-```bash
-sudo apt install pipx              # or: brew install pipx
-pipx install --editable .          # run inside the clone
-mcploit selftest
-```
-
-> **Keep `--editable`, and keep the clone.** The built-in signature packs and the web UI are read from this folder. A non-editable install leaves them out: `selftest` fails and most detections are disabled. A fully standalone package is on the roadmap.
-
-## One-liner
-
-```bash
-./install.sh          # uses pipx if you have it, otherwise creates .venv
-# or
-make install
 ```
 
 ## Run the safe lab (DVMCP) — needs Docker
@@ -56,7 +46,7 @@ docker compose up        # DVMCP on 127.0.0.1:9001-9010 (one port per challenge)
 mcploit discover http://127.0.0.1:9001/sse --authorized --scope-file ../scope.lab.txt
 ```
 
-No Docker? Use the bundled local fixture (pure Python, no network):
+No Docker? Use the local fixture in the repository (pure Python, no network):
 
 ```bash
 mcploit discover --stdio "python3 lab/mini_mcp_server.py" --authorized
@@ -69,7 +59,15 @@ mcploit run      --stdio "python3 lab/mini_mcp_server.py" --authorized
 - (optional) `pipx` — for an isolated install
 - **Windows:** use `python` or `py -3` wherever the docs say `python3`, including inside scan targets (`"python lab/mini_mcp_server.py"`). The `make` and `install.sh` helpers need a POSIX shell.
 
-## Uninstall
+## Upgrade and uninstall
 ```bash
-pip uninstall mcploit            # or: pipx uninstall mcploit
+pipx upgrade mcploit             # or: pip install --upgrade mcploit
+pipx uninstall mcploit           # or: pip uninstall mcploit
 ```
+
+Installed from GitHub before the PyPI release? That copy is also numbered 1.0.0, so the upgrade command does
+not replace it, and it lacks a security fix for the web UI. Reinstall with `pipx install --force mcploit` or
+`pip install --force-reinstall mcploit`. To stay on a clone, run `git pull` and then `./install.sh` again
+(Windows: `python -m pip install --force-reinstall .`).
+
+Uninstalling leaves the `.mcploit` folder in your home folder. It holds your own packs, the saved scans and the audit log. Saved scans can quote secrets that a target leaked, so delete the folder if you no longer need it.

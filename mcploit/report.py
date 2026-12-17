@@ -96,23 +96,20 @@ def to_html(result: ScanResult) -> str:
                                                       for k, v in result.engagement.items()) + "</p>"
 
     try:
-        from .coverage import coverage
         from .taxonomy_map import ASI_LABELS, ATLAS_LABELS, LLM_LABELS, MAESTRO_LABELS
-        cov = coverage()
 
-        def _row(title, ids, labels):
+        def _row(title, key, labels):
+            ids = sorted({str((f.taxonomy or {}).get(key)) for f in result.findings if (f.taxonomy or {}).get(key)})
             if not ids:
                 return ""
             chips = "".join(_chip(i + (" " + labels[i] if i in labels else "")) for i in ids)
             return "<tr><td class='fw'>" + title + "</td><td>" + chips + "</td></tr>"
 
-        cov_html = ("<div class='card'><h3>Framework coverage</h3><table class='cov'>"
-                    + _row("OWASP-ASI 2026", cov["owasp_asi"], ASI_LABELS)
-                    + _row("OWASP LLM Top 10", cov["owasp_llm"], LLM_LABELS)
-                    + _row("MITRE ATLAS", cov["atlas"], ATLAS_LABELS)
-                    + _row("MAESTRO", cov["maestro"], MAESTRO_LABELS)
-                    + _row("Microsoft", cov["ms"], {})
-                    + "</table></div>")
+        rows = (_row("OWASP-ASI 2026", "owasp_asi", ASI_LABELS) + _row("OWASP LLM Top 10", "owasp_llm", LLM_LABELS)
+                + _row("MITRE ATLAS", "atlas", ATLAS_LABELS) + _row("MAESTRO", "maestro", MAESTRO_LABELS)
+                + _row("Microsoft", "ms", {}))
+        cov_html = ("<div class='card'><h3>Framework categories in these findings</h3><table class='cov'>"
+                    + rows + "</table></div>") if rows else ""
     except Exception:
         cov_html = ""
 
@@ -204,7 +201,7 @@ def to_summary_text(result) -> str:
              "posture grade     : " + (s["grade"] + "   (could not connect: " + s["error"] + ")" if s["error"]
                                        else s["grade"] + "   (risk " + str(s["risk_score"]) + "/10)"),
              "findings          : " + str(s["total"]) + "  [" + cs + "]",
-             "frameworks touched: " + str(s["frameworks_touched"]), "", "top findings:"]
+             "framework IDs     : " + str(s["frameworks_touched"]), "", "top findings:"]
     for t in s["top"]:
         lines.append("  [%-8s] %-22s %s" % (t["severity"], t["module"], t["title"]))
     if not s["top"]:

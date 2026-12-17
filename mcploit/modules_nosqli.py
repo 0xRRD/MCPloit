@@ -3,8 +3,7 @@
 An untrusted tool parameter flows unsanitized into a document/KV query (MongoDB/Mongoose,
 CouchDB Mango, Redis) where it is parsed as query OPERATORS, server-side JS, or wire syntax
 instead of a literal value — letting an attacker rewrite the query's logic (auth bypass, data
-exfiltration). Proven two NON-DESTRUCTIVE, zero-FP ways (see
-research/mcp-vuln-detection/results/NoSQL_Injection.json):
+exfiltration). Proven two NON-DESTRUCTIVE ways:
 
   (1) BOOLEAN-DIFFERENTIAL in TWO contexts (inverse-must-flip). For each candidate param send a
       semantically-TRUE probe, a semantically-FALSE probe, and a benign literal control:

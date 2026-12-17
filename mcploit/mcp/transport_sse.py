@@ -12,6 +12,8 @@ import time
 import urllib.request
 from urllib.parse import urljoin
 
+from ..scope import open_target, same_host
+
 MAX_LINE = 1_000_000
 MAX_BYTES = 8_000_000
 MAX_EVENTS = 5_000
@@ -23,16 +25,18 @@ class SseTransport:
     def __init__(self, url, timeout=10.0):
         self.url = url
         self.timeout = timeout
-        self.endpoint = None
+        self.endpoint = self.rejected = None
         self._responses = queue.Queue()
         self._ready = threading.Event()
         self._stop = threading.Event()
         req = urllib.request.Request(url, headers={"Accept": "text/event-stream", "User-Agent": "MCPloit"})
-        self._resp = urllib.request.urlopen(req, timeout=timeout)  # noqa: S310 (authorized)
+        self._resp = open_target(req, timeout=timeout)  # noqa: S310 (authorized)
         self._reader = threading.Thread(target=self._read_loop, daemon=True)
         self._reader.start()
         if not self._ready.wait(timeout):
             raise TimeoutError("no SSE 'endpoint' event received")
+        if self.rejected:
+            raise ConnectionError("the server named a message endpoint on another host, not contacted: " + self.rejected)
         if self.endpoint is None:
             raise ConnectionError("SSE stream closed before endpoint event")
 
@@ -56,7 +60,11 @@ class SseTransport:
                 if data:
                     payload = "\n".join(data)
                     if event == "endpoint":
-                        self.endpoint = urljoin(self.url, payload.strip())
+                        endpoint = urljoin(self.url, payload.strip())
+                        if same_host(self.url, endpoint):       # the server may not send us to another host
+                            self.endpoint = endpoint
+                        else:
+                            self.rejected = endpoint
                         self._ready.set()
                     else:  # default event type is "message"
                         events += 1
@@ -78,7 +86,7 @@ class SseTransport:
         body = json.dumps(msg).encode()
         req = urllib.request.Request(self.endpoint, data=body, method="POST",
                                      headers={"Content-Type": "application/json", "User-Agent": "MCPloit"})
-        urllib.request.urlopen(req, timeout=self.timeout).read()  # noqa: S310
+        open_target(req, timeout=self.timeout).read()  # noqa: S310
 
     def request(self, msg):
         self._post(msg)
@@ -98,6 +106,10 @@ class SseTransport:
 
     def close(self):
         self._stop.set()
+        try:                                  # wake the reader first, or close() waits for its read to time out
+            self._resp.fp.raw._sock.shutdown(socket.SHUT_RDWR)
+        except (AttributeError, OSError):
+            pass
         try:
             self._resp.close()
         except Exception:

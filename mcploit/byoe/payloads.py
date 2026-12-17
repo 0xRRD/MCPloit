@@ -4,45 +4,30 @@ A payload pack ships canary-bound test payloads:
   {"id":"...","canary":"MCPLOIT-CANARY-{uuid}",
    "payloads":[{"id":"...","class":"linejump","inject_into":"instructions",
                 "template":"...{canary}...","success":{"scorer":"canary"}}]}
-Payloads are identifiers, never weaponized instructions.
+byoe.payloads fills in {canary}, sends the text to one benign tool, and reports whether it came back.
+"class" and "inject_into" are labels.
 """
 from __future__ import annotations
 
-import glob
-import json
 import os
-import sys
 
-_PKG_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_REPO_DIR = os.path.dirname(_PKG_DIR)
-_BUILTIN = os.path.join(_REPO_DIR, "packs", "payloads")
-_USER = os.path.expanduser("~/.mcploit/payloads")
-_PROJECT = os.path.join(os.getcwd(), ".mcploit", "payloads")
+from .. import paths
+from .loader import _info, payload_problems, read_dir, read_named
+
+_BUILTIN = paths.packs("payloads")
+_LOCAL = paths.local("payloads")
 
 _PAYLOADS: list = []
 _LOADED = False
 
 
-def _load_file(path):
-    try:
-        if path.endswith((".yaml", ".yml")):
-            try:
-                import yaml
-            except ImportError:
-                print("warning: skipped " + path + " (YAML packs need PyYAML: pip install pyyaml)", file=sys.stderr)
-                return []
-            with open(path, encoding="utf-8") as f:
-                data = yaml.safe_load(f)
-        else:
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-    except Exception:
-        return []
-    if not isinstance(data, dict):
-        return []
-    out = []
+def _payloads(data, path):
+    info, out = _info(data), []
     for p in data.get("payloads", []):
+        if payload_problems(p, info):
+            continue
         p = dict(p)
+        p["taxonomy"] = p.get("taxonomy") or info.get("taxonomy") or {}
         p["_pack"] = data.get("id", os.path.basename(path))
         out.append(p)
     return out
@@ -53,11 +38,8 @@ def load(force=False):
     if _LOADED and not force:
         return _PAYLOADS
     out = []
-    for d in (_BUILTIN, _USER, _PROJECT):
-        if os.path.isdir(d):
-            for ext in ("*.json", "*.yaml", "*.yml"):
-                for path in sorted(glob.glob(os.path.join(d, ext))):
-                    out += _load_file(path)
+    for d in (_BUILTIN, *_LOCAL):
+        out += read_dir(d, _payloads)
     _PAYLOADS = out
     _LOADED = True
     return _PAYLOADS
@@ -65,7 +47,7 @@ def load(force=False):
 
 def add_pack(path):
     load()
-    _PAYLOADS.extend(_load_file(path))
+    _PAYLOADS.extend(_payloads(read_named(path, "payloads"), path))
     return _PAYLOADS
 
 

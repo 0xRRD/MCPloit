@@ -1,15 +1,17 @@
 """BYOE plugin polish: the example packs are valid, loadable, and fire."""
 import json
+import os
 import subprocess
 import sys
 
 import mcploit.engine  # noqa: F401
+from mcploit import paths
 from mcploit.byoe import loader
 from mcploit.detect import engine as de
 from mcploit.models import Endpoint, ToolInfo
 
-_SIG = "packs/examples/example-signatures.json"
-_PAY = "packs/examples/example-payloads.json"
+_SIG = os.path.join(paths.packs("examples"), "example-signatures.json")
+_PAY = os.path.join(paths.packs("examples"), "example-payloads.json")
 
 
 def test_example_packs_are_valid_json():

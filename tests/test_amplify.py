@@ -2,7 +2,7 @@
 
 Recall: a tool whose response scales with an uncapped count parameter must be flagged.
 Precision: server-side-capped, schema-bounded (maximum), paginated, and no-amount tools must
-NOT fire — the behavioral scaling gate makes this 0-FP.
+NOT fire — the finding needs the response to grow with the parameter.
 """
 import os
 import sys

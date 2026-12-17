@@ -11,6 +11,7 @@ import json
 import urllib.error
 import urllib.request
 
+from ..scope import open_target
 from .versions import HANDSHAKE_VERSION
 
 PROTOCOL_VERSION = HANDSHAKE_VERSION   # back-compat alias -> single source in versions.py
@@ -44,7 +45,7 @@ class HttpTransport:
         data = json.dumps(msg).encode()
         req = urllib.request.Request(self.url, data=data, headers=self._headers(), method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:  # noqa: S310 (authorized scope)
+            with open_target(req, timeout=self.timeout) as r:  # noqa: S310 (authorized scope)
                 sid = r.headers.get("Mcp-Session-Id")
                 if sid:
                     self.session = sid
@@ -69,7 +70,7 @@ class HttpTransport:
         data = json.dumps(msg).encode()
         req = urllib.request.Request(self.url, data=data, headers=self._headers(), method="POST")
         try:
-            urllib.request.urlopen(req, timeout=self.timeout).read()  # noqa: S310
+            open_target(req, timeout=self.timeout).read()  # noqa: S310
         except Exception:
             pass
 

@@ -51,6 +51,7 @@ def _discovery_urls(prm, asm):
 
 from .base import Module, register
 from .models import Finding, Severity
+from .scope import open_target
 
 _TAX = {"ms": "OAuth/authorization misconfiguration", "owasp_asi": "ASI03",
         "owasp_llm": "", "atlas": "", "maestro": "L4"}
@@ -131,7 +132,7 @@ def _oauth_findings(prm, asm, origin, www_auth=None, dcr_status=None):
 def _get_json(url, timeout=8):
     try:
         req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "MCPloit"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with open_target(req, timeout=timeout) as r:
             return _json.loads(r.read(5_000_000).decode())  # cap body from a hostile endpoint
     except Exception:
         return None
@@ -142,7 +143,7 @@ def _probe_www_authenticate(url, timeout=6):
     discovery path (RFC 9728). Returns None if the endpoint can't be reached."""
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "MCPloit", "Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with open_target(req, timeout=timeout) as r:
             return {"status": getattr(r, "status", 200), "header": r.headers.get("WWW-Authenticate", "")}
     except urllib.error.HTTPError as e:
         return {"status": e.code, "header": (e.headers.get("WWW-Authenticate", "") if e.headers else "")}
@@ -157,7 +158,7 @@ def _probe_dcr(reg_ep, timeout=6):
     try:
         req = urllib.request.Request(reg_ep, data=b"{}", method="POST",
                                      headers={"Content-Type": "application/json", "User-Agent": "MCPloit"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with open_target(req, timeout=timeout) as r:
             return getattr(r, "status", 200)
     except urllib.error.HTTPError as e:
         return e.code
@@ -192,13 +193,21 @@ class McpOAuth(Module):
         if prm is None:
             return []  # no OAuth protected-resource metadata exposed: nothing to assess
         ases = prm.get("authorization_servers") or []
-        as_base = (ases[0] if ases else origin).rstrip("/")
-        asm = _get_json(as_base + "/.well-known/oauth-authorization-server")
+        as_base = str(ases[0] if ases else origin).rstrip("/")
+        # The target chose these URLs, so each one must be inside the operator's scope to be contacted.
+        in_scope = lambda u: u.startswith(("http://", "https://")) and (ctx.scope is None or ctx.scope.contains(u))
+        asm = _get_json(as_base + "/.well-known/oauth-authorization-server") if in_scope(as_base) else None
         # RFC 9728 401-discovery conformance + open-DCR (both benign, read-only-ish).
         www = _probe_www_authenticate(raw if raw.startswith(("http://", "https://")) else origin)
         reg = str((asm or {}).get("registration_endpoint") or "")
-        dcr = _probe_dcr(reg) if reg.startswith(("http://", "https://")) else None
+        dcr = _probe_dcr(reg) if in_scope(reg) else None
         out, seen, uniq = _oauth_findings(prm, asm, origin, www_auth=www, dcr_status=dcr), set(), []
+        skipped = [u for u in (as_base, reg) if u.startswith(("http://", "https://")) and not in_scope(u)]
+        if skipped:
+            out.append(_f("OAuth server outside the scope was not checked", Severity.INFO,
+                          "The target names an OAuth server that is not in the authorized scope, so MCPloit did not "
+                          "contact it. Add its host to the scope file if you are authorized to test it.",
+                          "not contacted: " + ", ".join(skipped), origin))
         for x in out:
             if x.title not in seen:
                 seen.add(x.title)

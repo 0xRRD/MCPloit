@@ -5,7 +5,7 @@ Offline (no API key) the AI tier uses its keyword heuristic, so this measures th
 false positives on clean fixtures and recall parity on vulnerable ones (the verdict is always the
 deterministic oracle). The coverage LIFT the design predicts -- schema-aware targeting of complex or
 oddly-named parameters the fixed regex misses -- needs a BYO-key model (--ai-key / MCPLOIT_AI_* env)
-and richer targets; this harness is the 0-FP regression guard and the measurement scaffold for it.
+and richer targets; this harness checks that the clean fixtures stay clean, and is the starting point for measuring that lift.
 
 Run:  python scripts/benchmark_ai.py
 """

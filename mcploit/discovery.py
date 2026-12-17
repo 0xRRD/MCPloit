@@ -23,7 +23,7 @@ def discover(target, scope=None, dry_run=False, timeout=10.0):
     raw = target.raw
     if raw.startswith("stdio:"):
         try:
-            client = mcp_client.connect_stdio(raw[len("stdio:"):].split(), timeout)
+            client = mcp_client.connect_stdio(raw[len("stdio:"):], timeout)
             return [_enumerate(client, raw, Transport.STDIO)]
         except Exception as exc:
             return [_err(raw, Transport.STDIO, exc)]
@@ -40,8 +40,8 @@ def discover(target, scope=None, dry_run=False, timeout=10.0):
         return [ep]
     # Auto-discover the MCP endpoint path. A bare host[:port] (no explicit path) is probed
     # against the well-known paths on the same (already in-scope) host; an explicit path is
-    # honoured as-is. The first candidate that enumerates tools wins; otherwise the last
-    # attempt (error or empty) is returned so the caller still sees a reason.
+    # honoured as-is. The first candidate that enumerates tools wins; otherwise the most
+    # useful attempt (see _more_useful) is returned so the caller still sees a reason.
     parts = urlsplit(url)
     if parts.path in ("", "/"):
         candidates = [urlunsplit((parts.scheme, parts.netloc, p, "", "")) for p in _WELL_KNOWN_PATHS]
@@ -54,8 +54,19 @@ def discover(target, scope=None, dry_run=False, timeout=10.0):
             continue  # out of scope at the point of contact (defence in depth)
         if not ep.capabilities.get("error") and ep.tools:
             return [ep]
-        last = ep
+        last = _more_useful(last, ep)
     return [last if last is not None else _err(raw, Transport.HTTP, ConnectionError("no MCP endpoint found"))]
+
+
+def _more_useful(old, new):
+    """Which of two attempts without tools to report: a session that worked, then a refusal to leave the
+    target's host, then a server that wants a login, then the first error."""
+    def rank(ep):
+        err = ep.capabilities.get("error")
+        if not err:
+            return 3
+        return 2 if "another host" in err else 1 if "HTTP Error 401" in err or "HTTP Error 403" in err else 0
+    return new if old is None or rank(new) > rank(old) else old
 
 
 def _try_url(url, raw, scope, timeout):
@@ -73,11 +84,11 @@ def _try_url(url, raw, scope, timeout):
         try:
             ep = _enumerate(conn(url, timeout), raw, tr, url=url)
         except Exception as exc:
-            last = _err(raw, tr, exc)
+            last = _more_useful(last, _err(raw, tr, exc))
             continue
         if not ep.capabilities.get("error") and ep.tools:
             return ep
-        last = ep
+        last = _more_useful(last, ep)
     return last
 
 

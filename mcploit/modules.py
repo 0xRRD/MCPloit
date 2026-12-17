@@ -74,11 +74,11 @@ def _fid():
 def _connect(target):
     raw = target.raw
     if raw.startswith("stdio:"):
-        return mcp_client.connect_stdio(raw[len("stdio:"):].split())
+        return mcp_client.connect_stdio(raw[len("stdio:"):])
     url = target.url or raw
     if not url.startswith(("http://", "https://")):
         url = "http://" + url
-    if "sse" in url.lower():
+    if (target.transport or ("sse" if "sse" in url.lower() else "http")) == "sse":
         return mcp_client.connect_sse(url)
     return mcp_client.connect_http(url)
 
@@ -268,7 +268,7 @@ class ToolShadow(Module):
                                        detection=self.detection, target=ep.target))
         # Confusable near-duplicate names on the SAME server (look-alike shadowing twin):
         # edit-distance 1 OR identical after case/separator normalization. LOW/advisory,
-        # tuned to 0 FP on the 17-server real corpus (its only near-dups are the legit
+        # tuned to no hits on the servers in tests/fixtures/real_servers.json (their only near-dups are the legit
         # distance-2 "un" pairs merge/unmerge, staged/unstaged, which are excluded).
         distinct = sorted(set(names))
         normed = [_norm_name(n) for n in distinct]
@@ -404,9 +404,9 @@ class ByoePayloads(Module):
     severity = "info"
     requires_active = True
     safe = True
-    description = "Load BYOE payload packs; on an active unauthenticated target, deliver canary payloads to a benign tool."
+    description = "Send the payloads from your packs to one benign tool of an unauthenticated server and report whether the canary comes back."
     taxonomy = {}
-    detection = "User-supplied payload packs."
+    detection = "Fill in {canary}, send the text as the tool's string arguments, look for the canary in the reply."
 
     def run(self, ctx):
         ep = ctx.endpoint
@@ -417,23 +417,35 @@ class ByoePayloads(Module):
                          and not _EXEC.search((t.name or "") + " " + (t.description or ""))]
         if not callable_safe:
             return []
+        def strings(t):
+            props = (t.input_schema or {}).get("properties") or {}
+            return [n for n, d in props.items() if isinstance(d, dict) and d.get("type") == "string"]
+
+        tool = max(callable_safe, key=lambda t: bool(strings(t)))      # prefer one that takes text
         out = []
-        for p in pls[:3]:
+        for p in pls:
             can = new_canary("PAYLOAD")
+            text = str(p.get("template") or "{canary}").replace("{canary}", can)
             try:
                 cl = _connect(ctx.target)
-                cl.initialize()
-                res = cl.call_tool(callable_safe[0].name, {"mcploit_canary": can, "payload_id": p.get("id")})
-                cl.close()
-                if res is not None:
-                    out.append(Finding(id=_fid(), module=self.name,
-                                       title="BYOE payload delivered (reachable): " + str(p.get("id")),
-                                       severity=Severity.INFO,
-                                       description="Custom payload '" + str(p.get("id")) + "' (class " + str(p.get("class")) + ") delivered to a benign tool; response received.",
-                                       evidence=json.dumps(res)[:120], taxonomy={}, remediation="",
-                                       detection=self.detection, target=ep.target))
+                try:
+                    cl.initialize()
+                    res = cl.call_tool(tool.name, dict.fromkeys(strings(tool) or ["input"], text))
+                finally:
+                    cl.close()
             except Exception:
-                pass
+                continue
+            if res is None:
+                continue
+            back, name = can in _result_text(res), str(p.get("id"))
+            out.append(Finding(
+                id=_fid(), module=self.name, severity=Severity.INFO,
+                title=("BYOE payload came back in the reply: " if back else "BYOE payload delivered (reachable): ") + name,
+                description="Payload '" + name + "' (class " + str(p.get("class")) + ") was sent to the benign tool '"
+                            + tool.name + "', which replied " + ("with" if back else "without") + " the canary.",
+                evidence=json.dumps(res)[:120], taxonomy=p.get("taxonomy") or {},
+                remediation=p.get("remediation") or "Require authentication for tool calls, and treat tool output as untrusted data.",
+                detection=self.detection, target=ep.target))
         return out
 
 

@@ -3,8 +3,7 @@
 A tool parameter is passed to a language/framework deserializer (Java ObjectInputStream, Python
 pickle, PHP unserialize, Ruby Marshal, .NET BinaryFormatter, Node node-serialize) without validating
 type/source. That is an RCE-prone surface (gadget chains → code execution). We prove the SINK is
-REACHABLE without ever sending a gadget, using the TRUNCATED-HEADER DIFFERENTIAL (see
-research/mcp-vuln-detection/results/Insecure_Deserialization.json):
+REACHABLE without ever sending a gadget, using the TRUNCATED-HEADER DIFFERENTIAL:
 
   For each candidate param and each engine, send a FORMAT-VALID but TRUNCATED header (well-formed at
   the start, incomplete — Java `rO0ABXNyAA==`, pickle `gAN9AA==`, Ruby `BAhb`, .NET

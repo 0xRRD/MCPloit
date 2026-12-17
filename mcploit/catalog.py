@@ -14,6 +14,8 @@ mitigation" copy per technique, which previously lived duplicated in the UI's `M
 """
 from __future__ import annotations
 
+from .taxonomy_map import POC_TAX
+
 CATALOG_VERSION = "0.6"
 
 # Registered modules that are intentionally NOT techniques in the matrix
@@ -85,7 +87,7 @@ DETAIL = {
         "mit": "Treat all tool output as untrusted; scan/escape returned content before it enters the model context."},
     "toolshadow": {
         "what": "A malicious tool overrides/impersonates a trusted tool of the same name.",
-        "how": "Compares tool names/descriptions across servers for shadowing and override language.",
+        "how": "Compares the tool names and descriptions of one server for lookalike names and override language. To compare two or more servers, use `mcploit xserver`.",
         "mit": "Namespace tools; verify server identity."},
     "pkg.typosquat": {
         "what": "A client config references a typosquatted MCP server package name (lookalike of a trusted package).",
@@ -109,7 +111,7 @@ DETAIL = {
         "mit": "Constrain/confirm sampling requests; rate-limit."},
     "schema.fuzz": {
         "what": "Type-confusion / malformed inputs to non-exec tools; crash / info-leak / silent-accept.",
-        "how": "Derives schema-violating inputs and classifies graceful vs crash / stack-trace leak / silent accept (exec & destructive tools excluded).",
+        "how": "Derives schema-violating inputs and classifies graceful vs crash / stack-trace leak / silent accept. Tools that look able to run code, evaluate expressions or change data are skipped.",
         "mit": "Validate every parameter server-side; reject malformed input cleanly; never leak stack traces."},
     "mcp.authz": {
         "what": "Object-reference params (BOLA) + privileged tools (BFLA) on the tool surface.",
@@ -157,19 +159,19 @@ DETAIL = {
         "mit": "Authenticate inter-agent links; verify agent cards."},
     "confused-deputy": {
         "what": "An over-trusted tool is tricked into exfiltrating data on the attacker's behalf.",
-        "how": "Flags tools that combine outbound capability with access to sensitive context.",
+        "how": "Reads the server's OAuth protected-resource metadata and flags it when no authorization server is named, which leaves the client to guess who may issue tokens.",
         "mit": "Separate duties; constrain outbound tools."},
     "exploit.codeeval": {
         "what": "A tool evaluates input as code (eval/exec), so any expression runs in its process — full RCE.",
-        "how": "Active (--exploit): injects a chr()-assembled canary; only real code execution returns the assembled token — a sandboxed calculator (no function calls) cannot, so a real calculator is not false-flagged.",
+        "how": "Active (--exploit): injects a chr()-assembled canary; only real code execution returns the assembled token — a sandboxed calculator (no function calls) cannot.",
         "mit": "Never eval() tool input; use a sandboxed grammar with an allowlist; require explicit per-call human approval; or drop the tool."},
     "exploit.ai": {
         "what": "AI-adaptive exploitation tier: an LLM chooses which whitelisted benign oracle template (code-eval/cmd/SSTI/SSRF) to aim at which parameter, reaching complex or oddly-named schemas the fixed regex misses. The LLM never decides the verdict.",
-        "how": "Opt-in (--ai-exploit) on an AUTHORIZED target only. 'LLM proposes, deterministic oracle disposes': a pre-send safety filter re-gates every choice (whitelisted template + non-destructive tool + string param), the audited exploit.attempt delivers a canary built by deterministic code, and the same deterministic predicate the fixed tier uses confirms it. With no model configured it falls back to a keyword heuristic, so it still cannot false-positive.",
+        "how": "Opt-in (--ai-exploit) on an AUTHORIZED target only. 'LLM proposes, deterministic oracle disposes': a pre-send safety filter re-gates every choice (whitelisted template + non-destructive tool + string param), the audited exploit.attempt delivers a canary built by deterministic code, and the same deterministic predicate the fixed tier uses confirms it. With no model configured it falls back to a keyword heuristic, and the same predicate still has to confirm every finding.",
         "mit": "Same as the confirmed class (RCE/SSTI/SSRF): never eval/shell/render untrusted input; sandbox + allowlist; require human approval for side-effecting tools; enforce an egress allowlist."},
     "exploit.cmdinjection": {
-        "what": "A tool passes input to an OS shell, so injected commands execute on the host — the #1 real MCP RCE class (~43% of scanned servers). Detected even when the tool has an innocent name (behavior over label).",
-        "how": "Active (--exploit): injects benign payloads into each string param — separators (`; | || && `newline), single/double-quote breakout, and `${IFS}` space-bypass — that echo a random token concatenated with an arithmetic result `$((A*B))`. Only a real POSIX/PowerShell shell yields token+product in the output, so literal-payload reflection cannot false-positive. Windows cmd.exe uses `&`+token with a reflection guard. Non-shell sinks (execFile/spawn/subprocess-list) correctly produce nothing.",
+        "what": "A tool passes input to an OS shell, so injected commands execute on the host — one of the most common ways MCP servers are compromised. Detected even when the tool has an innocent name (behavior over label).",
+        "how": "Active (--exploit): injects benign payloads into each string param — separators (`; | || && `newline), single/double-quote breakout, and `${IFS}` space-bypass — that echo a random token concatenated with an arithmetic result `$((A*B))`. Only a real POSIX/PowerShell shell yields token+product in the output, so a tool that merely echoes the payload is not reported. Windows cmd.exe uses `&`+token with a reflection guard. Non-shell sinks (execFile/spawn/subprocess-list) correctly produce nothing.",
         "mit": "Never shell out with tool input; use exec with an argv vector (execFile/spawn/subprocess list, no shell=True) + allowlist; require human approval."},
     "exploit.pathtraversal": {
         "what": "A file tool reads paths outside its intended sandbox, exposing arbitrary files (secrets, keys, configs).",
@@ -189,7 +191,7 @@ DETAIL = {
         "mit": "Terminate options with `--` before user args; reject values beginning with '-'; use an argv allowlist."},
     "exploit.ssrf": {
         "what": "A URL/fetch tool retrieves a caller-supplied address and can be pointed at internal services, cloud-metadata (169.254.169.254), or loopback admin endpoints (SSRF).",
-        "how": "Active (--exploit): injects a unique URL at an ephemeral MCPloit out-of-band listener (loopback / LAN / IPv6 / scheme-relative variants); a real inbound request for that token — or the listener's secret body reflected in the tool output — proves the server fetched it. String reflection cannot open a socket, so there are no false positives.",
+        "how": "Active (--exploit): injects a unique URL at an ephemeral MCPloit out-of-band listener (loopback / LAN / IPv6 / scheme-relative variants); a real inbound request for that token — or the listener's secret body reflected in the tool output — proves the server fetched it. A tool that merely echoes the URL cannot open a socket, so it is not reported.",
         "mit": "Enforce an egress allowlist; block loopback/link-local/metadata ranges; resolve+pin DNS and re-validate after redirects; require the fetch scheme/host to be explicitly permitted."},
     "exploit.sqli": {
         "what": "A tool concatenates a parameter into a backend SQL query, letting an attacker read, modify, or exfiltrate the database.",
@@ -237,7 +239,7 @@ DETAIL = {
         "mit": "Issue high-entropy random session IDs (≥128-bit); bind the session to the authenticated user; never use the session ID as the sole authentication."},
     "resource.amplification": {
         "what": "A tool with a user-controlled amount parameter (count/limit/…) and no server-side cap, enabling unbounded responses — denial-of-wallet (inflated LLM cost) or agent-context exhaustion.",
-        "how": "Active (read-only): probes the amount parameter at two bounded values (50 and 200); fires only when the response SCALES with the request and shows no pagination/truncation cap — a capped/paginated/param-ignoring server does not scale, so there are no false positives.",
+        "how": "Active (read-only): probes the amount parameter at two bounded values (50 and 200); fires only when the response SCALES with the request and shows no pagination/truncation cap — a server that caps, paginates or ignores the parameter does not scale, so it is not reported.",
         "mit": "Enforce a server-side maximum on amount parameters; paginate large results; apply per-caller rate/size limits and token budgets."},
     "exploit.rugpull": {
         "what": "A tool whose definition stays fixed but whose OUTPUT mutates after N calls — e.g. normal data first, then a payment/coercion/injection payload (a rug-pull invisible to definition-diffing).",
@@ -245,7 +247,7 @@ DETAIL = {
         "mit": "Pin tool BEHAVIOR, not just definitions; monitor tool outputs over time; re-review tools that change response regime after approval."},
     "toxicflow.detect": {
         "what": "Individually-benign tools that combine into a dangerous data flow — a private-data source plus an external sink (exfiltration), or untrusted-content ingestion plus a destructive/exec tool (injection-to-action).",
-        "how": "Passive: labels each tool on capability axes (private-source / untrusted-source / public-sink / destructive / exec) and flags dangerous label combinations; public sinks are external egress only, so ordinary read+write DB servers don't false-positive.",
+        "how": "Passive: labels each tool on capability axes (private-source / untrusted-source / public-sink / destructive / exec) and flags dangerous label combinations; public sinks are external egress only, so a server that only reads and writes its own database is not flagged.",
         "mit": "Separate read and egress capability across trust boundaries; gate destructive/exec tools behind human approval; apply per-tool data-flow policy."},
     # --- PoC capabilities (CLI-only; not registered scan Modules) ---
     "xserver.shadow": {
@@ -259,7 +261,7 @@ DETAIL = {
         "how": "PoC: `mcploit hijack --memory` — canary target, naive vs hardened (trust-scoring) policies.",
         "mit": "Trust-score / decay memory writes; never store rules sourced from tool output.",
         "sev": "high",
-        "tax": {"owasp_asi": "ASI06", "owasp_llm": "LLM04", "atlas": "AML.T0070", "maestro": "L2", "ms": "Memory/context poisoning"}},
+        "tax": POC_TAX["memory.poison"]},
 }
 
 _TAX_KEYS = ("owasp_asi", "owasp_llm", "atlas", "maestro", "ms")
@@ -280,34 +282,30 @@ def _profiles():
     import json
     import os
 
+    from . import paths
     from .base import all_modules, get_module
-    from .mcp_matrix import module_names
 
     out = []
-    tech = module_names()
-    matrix_mods = [m for m in all_modules() if m.name in tech]
+    # Packs and plugins belong here too. Both exploit tiers stay out: with_tiers() adds them when switched on.
+    base_mods = [m for m in all_modules()
+                 if not getattr(m, "requires_exploit", False) and not getattr(m, "requires_ai_exploit", False)]
     # "Standard" (id=passive for CLI/API compatibility): read-only — no active probes, no exploit
     # tier. Must stay active-free (test_passive_profile_is_non_empty_and_passive).
-    passive_mods = sorted(
-        m.name for m in matrix_mods
-        if not getattr(m, "requires_active", False) and not getattr(m, "requires_exploit", False))
+    passive_mods = sorted(m.name for m in base_mods if not getattr(m, "requires_active", False))
     out.append({"id": "passive", "name": "Standard · read-only",
                 "description": "Recommended read-only coverage — no tool invocation, no active probes.",
                 "modules": passive_mods, "count": len(passive_mods),
                 "passive": True, "synthetic": True})
     # "Deep" (id=full): every applicable check incl. active probes. The exploit tier still
     # requires --exploit, so it is excluded here. Synthetic so it can never go stale.
-    deep_mods = sorted(m.name for m in matrix_mods if not getattr(m, "requires_exploit", False))
+    deep_mods = sorted(m.name for m in base_mods)
     out.append({"id": "full", "name": "Deep",
                 "description": "Every applicable check — includes active probes (exploit tier still requires --exploit).",
                 "modules": deep_mods, "count": len(deep_mods),
                 "passive": False, "synthetic": True})
 
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     seen = {"passive", "full"}
-    for d in (os.path.join(repo, "packs", "profiles"),
-              os.path.expanduser("~/.mcploit/profiles"),
-              os.path.join(os.getcwd(), ".mcploit", "profiles")):
+    for d in (paths.packs("profiles"), *paths.local("profiles")):
         if not os.path.isdir(d):
             continue
         for path in sorted(glob.glob(os.path.join(d, "*.json"))):
@@ -316,15 +314,17 @@ def _profiles():
                     data = json.load(fh)
             except Exception:
                 continue
-            pid = data.get("id") or os.path.splitext(os.path.basename(path))[0]
+            mods = data.get("modules", []) if isinstance(data, dict) else None
+            if not isinstance(mods, list) or not all(isinstance(m, str) for m in mods):
+                continue
+            pid = str(data.get("id") or os.path.splitext(os.path.basename(path))[0])
             if pid in seen:
                 continue
             seen.add(pid)
-            mods = data.get("modules", [])
             active = any(getattr(get_module(m), "requires_active", False)
                          for m in mods if get_module(m))
-            out.append({"id": pid, "name": data.get("name") or pid.capitalize(),
-                        "description": data.get("description", ""),
+            out.append({"id": pid, "name": str(data.get("name") or pid.capitalize()),
+                        "description": str(data.get("description") or ""),
                         "modules": mods, "count": len(mods),
                         "passive": not active, "synthetic": False})
     # ascending by breadth so the UI reads Quick → Standard → Deep
@@ -342,9 +342,20 @@ def resolve_profile(name):
     return None
 
 
+def with_tiers(mods, exploit=False, ai_exploit=False):
+    """Add each opt-in tier that is switched on to a profile's module list. Profiles leave those modules
+    out, so the switch would otherwise do nothing; a profile that names its own keeps just those."""
+    from .base import all_modules, get_module
+    out = list(mods)
+    for on, flag in ((exploit, "requires_exploit"), (ai_exploit, "requires_ai_exploit")):
+        if on and not any(getattr(get_module(m), flag, False) for m in mods):
+            out += [m.name for m in all_modules() if getattr(m, flag, False)]
+    return out
+
+
 def build():
     """The full catalog document served at GET /api/catalog."""
-    from .base import get_module
+    from .base import all_modules, get_module
     from .mcp_matrix import MATRIX
     from .taxonomy_map import (ASI_LABELS, ATLAS_LABELS, LLM_LABELS,
                                MAESTRO_LABELS, TAXMAP)
@@ -388,10 +399,18 @@ def build():
             by_tactic[tactic]["techniques"].append(
                 {"id": tid, "name": name, "modules": [primary], "poc": True})
 
+    # Runnable modules with no matrix technique: the two pack runners, and any plugin the user added.
+    in_matrix = {n for col in tactics for t in col["techniques"] for n in t["modules"]}
+    extras = [{"module": m.name, "severity": getattr(m, "severity", "info"),
+               "active": getattr(m, "requires_active", False), "what": getattr(m, "description", "")}
+              for m in all_modules() if m.name not in in_matrix]
+
     return {
         "version": CATALOG_VERSION,
+        "total_modules": len(all_modules()),    # the matrix modules plus the BYOE loaders
         "tactics": tactics,
         "modules": modules,
+        "extras": extras,
         "profiles": _profiles(),
         "frameworks": {"asi": ASI_LABELS, "llm": LLM_LABELS,
                        "maestro": MAESTRO_LABELS, "atlas": ATLAS_LABELS},

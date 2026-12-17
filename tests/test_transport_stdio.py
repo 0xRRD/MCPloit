@@ -12,6 +12,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from mcploit.mcp import transport_stdio  # noqa: E402
 from mcploit.mcp.transport_stdio import MAX_LINE, StdioTransport  # noqa: E402
 
 _PRELUDE = """
@@ -133,3 +134,19 @@ sys.stdout.write(json.dumps({"id": mid, "result": "last words"})); sys.stdout.fl
             assert not isinstance(e.value, TimeoutError) and time.monotonic() - t0 < 5
     finally:
         t.close()
+
+
+@pytest.mark.parametrize("command, expected", [
+    ("python3  lab/x.py ", ["python3", "lab/x.py"]),
+    ("npx -y server '/Users/me/My Documents'", ["npx", "-y", "server", "/Users/me/My Documents"]),
+    ("python3 s.py --tag #1 --empty ''", ["python3", "s.py", "--tag", "#1", "--empty", ""]),
+    (r"C:\py\python.exe D:\s.py", [r"C:\py\python.exe", r"D:\s.py"]),
+    (r'"C:\Program Files\node.exe" s.js "a b"', [r"C:\Program Files\node.exe", "s.js", "a b"]),
+    (r"python 'C:\My Servers\O'Brien\s.py' --x", ["python", r"C:\My Servers\O'Brien\s.py", "--x"]),
+    (r"python C:\o'neil\s.py --config C:\o'neil\c.json", ["python", r"C:\o'neil\s.py", "--config", r"C:\o'neil\c.json"]),
+    ("s --dir='/a b' --file=\"c d\"", ["s", "--dir=/a b", "--file=c d"]),
+    ("""s --opts={"a":1} --more '{"b": 2}'""", ["s", '--opts={"a":1}', "--more", '{"b": 2}']),
+    ('s "never closed', ["s", '"never', "closed"]),
+])
+def test_split_command(command, expected):
+    assert transport_stdio.split_command(command) == expected

@@ -1,6 +1,6 @@
 # MCPloit — Threat-Framework Mapping
 
-MCPloit findings are tagged against **five** complementary frameworks so results drop straight into existing AI-security programs, dashboards, and threat models. Tags are emitted in terminal, JSON, SARIF, and HTML output, and rolled up by `mcploit coverage`.
+MCPloit findings are tagged against **five** complementary frameworks so results drop straight into existing AI-security programs, dashboards, and threat models. Tags are shown in the web UI and in JSON, SARIF, and HTML reports, and rolled up by `mcploit coverage`. The terminal output leaves them out.
 
 ## The frameworks
 
@@ -57,10 +57,10 @@ MCPloit findings are tagged against **five** complementary frameworks so results
 | `exploit.ldap` | ASI05 Unexpected Code Execution | AML.T0051 LLM Prompt Injection | LLM06 Excessive Agency | L4 Deployment & Infrastructure | LDAP injection |
 | `exploit.graphql` | ASI05 Unexpected Code Execution | AML.T0051 LLM Prompt Injection | LLM06 Excessive Agency | L4 Deployment & Infrastructure | GraphQL injection / introspection exposure |
 | `mcp.tasks` | ASI03 Identity & Privilege Abuse | AML.T0051 LLM Prompt Injection | LLM06 Excessive Agency | L4 Deployment & Infrastructure | Broken object authorization (tasks) |
-| `exploit.ai` | ASI05 Unexpected Code Execution | AML.T0053 | LLM06 Excessive Agency | L4 Deployment & Infrastructure | AI-adaptive exploitation |
+| `exploit.ai` | ASI05 Unexpected Code Execution | AML.T0053 AI Agent Tool Invocation | LLM06 Excessive Agency | L4 Deployment & Infrastructure | AI-adaptive exploitation |
 | `rugpull.baseline` | ASI04 Agentic Supply Chain Vulnerabilities | AML.T0110 AI Agent Tool Poisoning | LLM03 Supply Chain | L7 Agent Ecosystem | Agentic supply-chain compromise |
-| `exploit.rugpull` | ASI04 Agentic Supply Chain Vulnerabilities | AML.T0031 | LLM05 Improper Output Handling | L2 Data Operations | Agentic supply-chain compromise |
-| `exploit.baitswitch` | ASI04 Agentic Supply Chain Vulnerabilities | AML.T0031 | LLM05 Improper Output Handling | L2 Data Operations | Agentic supply-chain compromise |
+| `exploit.rugpull` | ASI04 Agentic Supply Chain Vulnerabilities | AML.T0031 Erode AI Model Integrity | LLM05 Improper Output Handling | L2 Data Operations | Agentic supply-chain compromise |
+| `exploit.baitswitch` | ASI04 Agentic Supply Chain Vulnerabilities | AML.T0031 Erode AI Model Integrity | LLM05 Improper Output Handling | L2 Data Operations | Agentic supply-chain compromise |
 | `pkg.secrets` | ASI03 Identity & Privilege Abuse | — | LLM02 Sensitive Information Disclosure | L6 Security & Compliance | Token theft |
 | `token-passthrough` | ASI03 Identity & Privilege Abuse | — | LLM06 Excessive Agency | L4 Deployment & Infrastructure | Inter-agent trust / confused deputy |
 | `disclosure.secrets` | ASI03 Identity & Privilege Abuse | — | LLM02 Sensitive Information Disclosure | L2 Data Operations | Sensitive information / credential disclosure |
@@ -71,9 +71,9 @@ MCPloit findings are tagged against **five** complementary frameworks so results
 | `a2a.mitm` | ASI07 Insecure Inter-Agent Communication | — | — | L7 Agent Ecosystem | Insecure inter-agent communication |
 | `confused-deputy` | ASI03 Identity & Privilege Abuse | — | LLM06 Excessive Agency | L4 Deployment & Infrastructure | Inter-agent trust / confused deputy |
 | `toxicflow.detect` | ASI06 Memory & Context Poisoning | AML.T0024 Exfiltration via AI Inference API | LLM02 Sensitive Information Disclosure | L2 Data Operations | Excessive agency / data exfiltration |
-| `resource.amplification` | ASI03 Identity & Privilege Abuse | AML.T0034 | LLM10 Unbounded Consumption | L1 Foundation Models | Unbounded consumption / denial-of-wallet |
+| `resource.amplification` | ASI03 Identity & Privilege Abuse | AML.T0034 Cost Harvesting | LLM10 Unbounded Consumption | L1 Foundation Models | Unbounded consumption / denial-of-wallet |
 
-_`byoe.signatures` and `byoe.payloads` are user-extensible runners and inherit the tags of whatever pack they execute._
+_`byoe.signatures` and `byoe.payloads` run the packs you add. Their findings take the tags written in the pack, and have none if the pack has none._
 
 ## Honest gaps
 

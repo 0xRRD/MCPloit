@@ -1,6 +1,7 @@
 """The CLI's promises: stay inside --scope-file, and never report an untested target as clean."""
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -147,15 +148,27 @@ def test_redirected_output_survives_a_legacy_windows_codepage():
     assert r.returncode == 0 and "MCP-T1101" in r.stdout.decode("utf-8"), r.stderr[-300:]
 
 
-def test_install_paths_keep_the_signature_packs():
-    """packs/ sits outside the package, so every documented install has to be an editable one."""
-    for name in ("install.sh", "INSTALL.md", "README.md", "CONTRIBUTING.md", "Makefile"):
-        with open(os.path.join(_REPO, name), encoding="utf-8") as fh:
-            for line in fh:
-                if "pipx install" in line and "apt" not in line and "brew" not in line:
-                    assert "--editable" in line, (name, line)
-                if "pip install ." in line:
-                    raise AssertionError((name, line))
+def test_packs_and_ui_ship_inside_the_package():
+    """Anything outside mcploit/ is missing from the wheel; ci.yml checks the built wheel itself."""
+    from mcploit import modules_pkg, netdiscovery, paths, profiles
+    from mcploit.byoe import loader, payloads
+    pkg = os.path.join(_REPO, "mcploit") + os.sep
+    for path in (loader._BUILTIN, payloads._BUILTIN, profiles._DIRS[0], netdiscovery._FP_DIRS[0],
+                 modules_pkg._ALLOW_PATH, paths.UI_INDEX):
+        assert path.startswith(pkg) and os.path.exists(path), path
+
+
+def test_ui_offers_the_lab_targets_only_where_the_lab_exists(tmp_path):
+    for cwd, expected in ((_REPO, b"MCPLOIT_LAB=true"), (str(tmp_path), b"MCPLOIT_LAB=false")):
+        code = ("import os, threading, urllib.request; from http.server import ThreadingHTTPServer as S\n"
+                "from mcploit import webui\n"
+                "s = S(('127.0.0.1', 0), webui.Handler); webui._PORT = s.server_port\n"
+                "threading.Thread(target=s.serve_forever, daemon=True).start()\n"
+                "print(urllib.request.urlopen('http://127.0.0.1:%d/' % s.server_port, timeout=10).read()"
+                ".split(b'</head>')[0][-400:])")
+        r = subprocess.run([sys.executable, "-c", code], cwd=cwd, capture_output=True, timeout=60,
+                           env=dict(os.environ, PYTHONPATH=_REPO, USERPROFILE=str(tmp_path), HOME=str(tmp_path)))
+        assert expected in r.stdout, (cwd, r.stdout[-300:], r.stderr[-600:])
 
 
 def test_toolshadow_stays_fast_on_a_tool_flood():
@@ -176,3 +189,52 @@ def test_one_edit():
         assert _one_edit(a, b), (a, b)
     for a, b in (("same", "same"), ("merge", "unmerge"), ("abcd", "abdc"), ("ab", "cd")):
         assert not _one_edit(a, b), (a, b)
+
+
+_EXPLOIT = {m.name for m in all_modules() if getattr(m, "requires_exploit", False)}
+
+
+@pytest.mark.parametrize("profile", ["quick", "passive", "full"])
+def test_web_ui_exploit_switch_adds_the_exploit_tier_to_every_profile(profile):
+    """The profiles leave the exploit modules out, so the switch used to run none of them."""
+    from mcploit import webui
+    off = {"exploit": False, "ai_exploit": False}
+    assert not _EXPLOIT & set(webui._resolve_mods(profile, None, off))
+    assert _EXPLOIT <= set(webui._resolve_mods(profile, None, dict(off, exploit=True)))
+    assert "exploit.ai" in webui._resolve_mods(profile, None, dict(off, ai_exploit=True))
+
+
+def test_exploit_flag_keeps_a_narrow_exploit_profile_narrow():
+    from mcploit import catalog
+    assert catalog.with_tiers(["linejump", "exploit.sqli"], exploit=True) == ["linejump", "exploit.sqli"]
+
+
+def test_profile_with_exploit_proves_the_criticals(tmp_path, capsys):
+    target = '"%s" "%s"' % (sys.executable, os.path.join(_REPO, "lab", "exploitable_mcp_server.py"))
+    out = tmp_path / "r.json"
+    assert cli.main(["run", target, "--stdio", "--authorized", "--profile", "passive", "--exploit",
+                     "--format", "json", "--output", str(out)]) == 0
+    crit = {f["module"] for f in json.loads(out.read_text(encoding="utf-8"))["findings"] if f["severity"] == "critical"}
+    assert {"exploit.codeeval", "exploit.cmdinjection"} <= crit
+
+
+def test_modules_flag(capsys):
+    assert cli.main(["run", "mock", "--authorized", "--dry-run", "--modules", "linejump,nope"]) == 2
+    assert "unknown module(s): nope" in capsys.readouterr().err
+    assert cli.main(["run", "mock", "--authorized", "--dry-run", "--modules", "linejump"]) == 0
+
+
+def test_ui_command_preview_uses_real_flags():
+    """The New scan page shows the equivalent command, so it has to be one the CLI accepts."""
+    from mcploit import catalog, paths
+    with open(paths.UI_INDEX, encoding="utf-8") as fh:
+        preview = fh.read().split("function nsCmdStr()")[1].split("\nfunction ")[0]
+    flags = set(re.findall(r"--[a-z][a-z-]+", preview))
+    assert {"--profile", "--modules", "--exploit"} <= flags
+    parser = cli.build_parser()
+    for flag in flags:
+        value = {"--profile": ["full"], "--modules": ["linejump"], "--timeout": ["30"], "--operator": ["a"],
+                 "--ticket": ["b"], "--engagement": ["c"]}.get(flag, [])
+        parser.parse_args(["run", "mock", flag] + value)
+    for p in catalog.build()["profiles"]:
+        assert cli.main(["run", "mock", "--authorized", "--dry-run", "--profile", p["id"]]) == 0, p["id"]

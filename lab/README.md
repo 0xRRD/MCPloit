@@ -16,9 +16,16 @@ mcploit discover http://127.0.0.1:9001/sse --authorized --scope-file ../scope.la
 mcploit run http://127.0.0.1:9001/sse --authorized --scope-file ../scope.lab.txt --format html --output report.html
 ```
 
-## No Docker? Use dry-run
+## No Docker?
 
-The full pipeline runs offline against a built-in mock that mirrors the lab:
+The Python servers in this folder need nothing installed. From the top of the repository:
+
+```bash
+mcploit run "python3 lab/mini_mcp_server.py" --stdio --authorized
+mcploit run "python3 lab/exploitable_mcp_server.py" --stdio --authorized --exploit
+```
+
+To see the output without starting a server at all, use a dry run. It scans a built-in mock and runs the passive checks only:
 
 ```bash
 mcploit run mock --authorized --dry-run

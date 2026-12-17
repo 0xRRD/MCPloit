@@ -13,12 +13,12 @@ _BASE = {Severity.CRITICAL: 9.0, Severity.HIGH: 7.5, Severity.MEDIUM: 5.0,
          Severity.LOW: 2.5, Severity.INFO: 0.0}
 
 
-_SUPPRESSED = {"refuted", "false-positive"}
+SUPPRESSED = {"refuted", "false-positive"}
 
 
 def is_active(f) -> bool:
     """True unless the finding was analyst-dismissed (false-positive) or oracle-refuted."""
-    return getattr(f, "confirmation", "detected") not in _SUPPRESSED
+    return getattr(f, "confirmation", "detected") not in SUPPRESSED
 
 
 def score(result: ScanResult, include_suppressed: bool = False) -> ScanResult:

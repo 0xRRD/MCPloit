@@ -283,7 +283,9 @@ class MCPClient:
             pass
 
 
-def connect_stdio(command: list[str], timeout: float = 10.0) -> MCPClient:
+def connect_stdio(command: list[str] | str, timeout: float = 10.0) -> MCPClient:
+    if isinstance(command, str):
+        command = transport_stdio.split_command(command)
     return MCPClient(transport_stdio.StdioTransport(command, timeout))
 
 

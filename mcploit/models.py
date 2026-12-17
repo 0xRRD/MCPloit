@@ -28,6 +28,7 @@ class Target:
     port: int | None = None
     url: str | None = None
     authorized: bool = False
+    transport: str | None = None      # "http" or "sse" once discovery has connected
 
 
 @dataclass
@@ -78,7 +79,7 @@ class Finding:
     impact: str = ""                 # what an attacker gains (business/technical)
     repro: list = field(default_factory=list)   # ordered reproduction steps
     refs: list = field(default_factory=list)     # CWE / OWASP / spec references
-    # --- analyst verification / triage (Tier-3 manual checks + false-positive marking) ---
+    # --- analyst verification / triage (manual checks + false-positive marking) ---
     verify_independence: str = ""    # out-of-band | second-identity | external | same-server | analyst-asserted
     triage_reason: str = ""          # required when confirmation == "false-positive"
     triage_by: str = ""              # operator label for a triage/verify action

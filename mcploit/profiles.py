@@ -5,10 +5,9 @@ import glob
 import json
 import os
 
-_REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_DIRS = [os.path.join(_REPO, "packs", "profiles"),
-         os.path.expanduser("~/.mcploit/profiles"),
-         os.path.join(os.getcwd(), ".mcploit", "profiles")]
+from . import paths
+
+_DIRS = [paths.packs("profiles"), *paths.local("profiles")]
 
 
 def load_profile(name):
@@ -20,6 +19,8 @@ def load_profile(name):
                 with open(path, encoding="utf-8") as f:
                     data = json.load(f)
             except Exception:
+                continue
+            if not isinstance(data, dict):
                 continue
             if data.get("id") == name or os.path.splitext(os.path.basename(path))[0] == name:
                 return data

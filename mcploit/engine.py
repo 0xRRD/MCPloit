@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from . import discovery, triage
@@ -75,6 +76,55 @@ def _run_module(module, ctx, timeout):
     return box.get("r", [])
 
 
+class NothingToRun(ValueError):
+    """Every requested module is unknown or switched off. Raised so it can never read as a clean scan."""
+
+
+def plan_modules(target, modules=None, dry_run=False, options=None, passive=False):
+    """Apply the safety gates. Returns (modules that will run, [(name, reason)] for those that will not)."""
+    options = options or {}
+    selected, skipped = [], []
+    if modules:
+        chosen = []
+        for name in dict.fromkeys(modules):             # a repeated name must not run twice
+            m = get_module(name)
+            if m is None:
+                skipped.append((name, "is not a known module"))
+            else:
+                chosen.append(m)
+    else:
+        chosen = all_modules()
+    # A dry run previews against a mock endpoint, so anything that would contact the real target is
+    # off, as it is in passive mode. Exploit modules make tool calls without setting requires_active.
+    offline = "cannot run in a dry run" if dry_run else "cannot run with --passive" if passive else None
+    for m in chosen:
+        exploit, ai = getattr(m, "requires_exploit", False), getattr(m, "requires_ai_exploit", False)
+        if offline and (exploit or ai or getattr(m, "requires_active", False)):
+            reason = offline
+        # Active-exploit modules fire NON-DESTRUCTIVE canary payloads at dangerous tools to
+        # PROVE critical vulns; they run only when the operator opts in with --exploit.
+        elif exploit and not options.get("exploit"):
+            reason = "needs the exploit tier (--exploit)"
+        # AI-adaptive tier: opt-in (--ai-exploit) AND an authorized target, fail-closed.
+        elif ai and not (options.get("ai_exploit") and getattr(target, "authorized", False)):
+            reason = "needs the AI-adaptive tier (--ai-exploit)"
+        else:
+            selected.append(m)
+            continue
+        skipped.append((m.name, reason))
+    return selected, skipped
+
+
+def _connected_target(target, endpoint):
+    """The target as discovery reached it. For `host:port` the server may really be at /mcp, and a module
+    that went back to the typed address would find nothing there and look like a clean result."""
+    if endpoint is None or endpoint.transport.value not in ("http", "sse") or endpoint.capabilities.get("error"):
+        return target
+    if not (endpoint.url or "").startswith(("http://", "https://")):
+        return target
+    return replace(target, url=endpoint.url, transport=endpoint.transport.value)
+
+
 def run_scan(target, scope, modules=None, dry_run=False, options=None,
              passive=False, timeout=None, engagement=None, on_event=None):
     """Run a scan. If on_event(kind, data) is provided, it is called with live
@@ -89,24 +139,13 @@ def run_scan(target, scope, modules=None, dry_run=False, options=None,
                 pass
 
     scope.require()
+    selected, skipped = plan_modules(target, modules, dry_run, options, passive)
+    if not selected:
+        raise NothingToRun("no module to run: " + "; ".join(n + " " + why for n, why in skipped))
     result = ScanResult(target=target.raw)
     if engagement:
         result.engagement = {k: v for k, v in engagement.items() if v is not None}
     result.endpoints = discovery.discover(target, scope, dry_run=dry_run, timeout=10.0)
-    selected = [get_module(m) for m in modules] if modules else all_modules()
-    selected = [m for m in selected if m is not None]
-    # dry-run is an OFFLINE preview (mock endpoint); active modules have no live target to
-    # probe and would try to connect (and can hang on name resolution), so dry-run is passive too.
-    if passive or dry_run:
-        selected = [m for m in selected if not getattr(m, "requires_active", False)]
-    # Active-exploit modules fire NON-DESTRUCTIVE canary payloads at dangerous tools to
-    # PROVE critical vulns; they run only when the operator opts in with --exploit.
-    if not (options or {}).get("exploit"):
-        selected = [m for m in selected if not getattr(m, "requires_exploit", False)]
-    # AI-adaptive tier: opt-in (--ai-exploit) AND an authorized target, fail-closed. Mirrors the
-    # --exploit gate plus the authorization requirement; getattr keeps pre-AI callers unaffected.
-    if not ((options or {}).get("ai_exploit") and getattr(target, "authorized", False)):
-        selected = [m for m in selected if not getattr(m, "requires_ai_exploit", False)]
 
     eps = result.endpoints or [None]
     real_eps = [e for e in eps if e is not None]
@@ -114,7 +153,7 @@ def run_scan(target, scope, modules=None, dry_run=False, options=None,
     _emit("discover", {"endpoints": len(real_eps), "tools": tools, "modules": len(selected)})
 
     for endpoint in eps:
-        ctx = Context(target=target, endpoint=endpoint, scope=scope, options=options or {})
+        ctx = Context(target=_connected_target(target, endpoint), endpoint=endpoint, scope=scope, options=options or {})
         for module in selected:
             _emit("module-start", {"module": module.name})
             fs = _run_module(module, ctx, timeout)

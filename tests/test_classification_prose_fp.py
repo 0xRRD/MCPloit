@@ -59,9 +59,8 @@ def test_labels_are_name_anchored():
 
 
 def test_destructive_label_recovers_desc_verb_on_action_tool():
-    # 2026-09 MCPloitable-range regression: pure name-anchoring made exploit.dangerous MISS a
-    # side-effecting tool whose verb is only in its DESCRIPTION (acmedesk reset_user_password
-    # "...email them a temporary one"; helphub). A destructive verb in the description of a tool
+    # Looking at the name alone made exploit.dangerous MISS a side-effecting tool whose verb is
+    # only in its DESCRIPTION (reset_user_password "...email them a temporary one"). A destructive verb in the description of a tool
     # whose NAME is NOT a read/query verb must originate the label — while a READ-named tool whose
     # prose merely names a destructive op on its DATA stays clean (get_plan_json_output, above).
     assert exploit.is_destructive_label(

@@ -1,13 +1,13 @@
 """Secondary-correctness lock-in.
 
-M-1 : graph counts are reported in DISTINCT tools / route-classes, not raw finding-nodes
-      (one destructive tool flagged by three modules is ONE objective, not three; two
-      access routes of the same class are one "independent way").
-M-2 : the confirmation bonus keys on the structured `confirmation` field (canary-confirmed),
-      not a title-substring, so posture "…reachable" is not mis-credited and a confirmed
-      finding without a keyword is not missed.
-M-3 : a token that is not one of the server's real tools (e.g. 'external', 'ghosttool')
-      is not presented as a tool objective — it falls back to the node kind.
+Counts       : graph counts are reported in DISTINCT tools / route-classes, not raw finding-nodes
+               (one destructive tool flagged by three modules is ONE objective, not three; two
+               access routes of the same class are one "independent way").
+Confirmation : the confirmation bonus keys on the structured `confirmation` field (canary-confirmed),
+               not a title-substring, so posture "…reachable" is not mis-credited and a confirmed
+               finding without a keyword is not missed.
+Tool names   : a token that is not one of the server's real tools (e.g. 'external', 'ghosttool')
+               is not presented as a tool objective — it falls back to the node kind.
 """
 from mcploit.attackpath2 import graph_model
 from mcploit.models import ScanResult, Finding, Severity
@@ -19,7 +19,7 @@ def _f(module, title, severity="high", confirmation="detected"):
             "confirmation": confirmation}
 
 
-# ---- M-1 -------------------------------------------------------------------
+# ---- counts ----------------------------------------------------------------
 def test_counts_are_distinct_tools_not_nodes():
     # one tool 'delrange' flagged by THREE modules -> one objective, impact n == 1
     findings = [_f("unauth.invoke", "Unauthenticated tool-catalog exposure (2 tools)", "info"),
@@ -41,7 +41,7 @@ def test_independent_ways_counts_route_classes():
     assert g["chokepoint"]["n_routes"] == 1  # one CLASS (broken function-level authz), not two nodes
 
 
-# ---- M-2 -------------------------------------------------------------------
+# ---- confirmation bonus ----------------------------------------------------
 def _score(findings):
     r = ScanResult(target="x")
     r.findings = findings
@@ -67,11 +67,11 @@ def test_confirmation_bonus_not_fired_by_posture_reachable_title():
     assert r2.risk_factors["confirmation_bonus"] == 0.0
 
 
-# ---- M-3 (with the R3 correction) ------------------------------------------
+# ---- tools named by their own finding ---------------------------------------
 def test_real_tool_reference_is_kept_even_if_unenumerated():
     # A tool named by its OWN exploit finding is real proof it exists, so it is shown by name even
     # when the enumerated `tools` list is incomplete (hidden/injection-only/rug-pull tools). Gating
-    # on the enumerated list used to drop it and flip the chokepoint verdict (review finding R3).
+    # on the enumerated list used to drop it and flip the chokepoint verdict.
     findings = [_f("toolpoison.detect", "injected instructions"),
                 _f("exploit.cmdinjection", "OS command injection in tool 'ghosttool'", "critical", "canary-confirmed")]
     for tools in ({"realtool"}, None, {"ghosttool"}):

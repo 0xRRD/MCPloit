@@ -23,13 +23,13 @@
       "techniqueID": "AML.T0031",
       "score": 2,
       "enabled": true,
-      "comment": "AML.T0031 \u2014 exploit.baitswitch, exploit.rugpull"
+      "comment": "Erode AI Model Integrity \u2014 exploit.baitswitch, exploit.rugpull"
     },
     {
       "techniqueID": "AML.T0034",
       "score": 1,
       "enabled": true,
-      "comment": "AML.T0034 \u2014 resource.amplification"
+      "comment": "Cost Harvesting \u2014 resource.amplification"
     },
     {
       "techniqueID": "AML.T0051",
@@ -53,7 +53,7 @@
       "techniqueID": "AML.T0053",
       "score": 1,
       "enabled": true,
-      "comment": "AML.T0053 \u2014 exploit.ai"
+      "comment": "AI Agent Tool Invocation \u2014 exploit.ai"
     },
     {
       "techniqueID": "AML.T0086",

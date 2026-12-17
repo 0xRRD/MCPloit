@@ -7,7 +7,7 @@ confirmed by ai/oracles.py before anything is reported.
 
 If no model is configured (or it returns nothing parseable), generation falls back to a
 deterministic keyword heuristic so the tier degrades gracefully offline instead of crashing --
-still safety-filtered and oracle-verified, so it cannot false-positive.
+still safety-filtered and oracle-verified.
 """
 from __future__ import annotations
 

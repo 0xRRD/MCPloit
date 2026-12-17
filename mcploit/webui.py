@@ -1,15 +1,18 @@
 """Local web UI + JSON API daemon (stdlib http.server).
 
-Tier-0 "make it real": serves the redesigned UI (ui/index.html) and runs the
-*actual* engine behind a JSON API. Hardened: 127.0.0.1 bind, per-session token on
-every /api/* call, Host-header allow-list (anti DNS-rebinding), same-origin only,
-scans persisted to ~/.mcploit/state.json.
+Serves the page (mcploit/ui/index.html) and runs the engine behind a JSON API. Hardened:
+127.0.0.1 bind by default, per-session token on every /api/* call, Host-header allow-list
+(anti DNS-rebinding), same-origin only, scans persisted to ~/.mcploit/state.json.
+
+The page itself carries the token and is served to whoever asks for it. The token therefore
+stops other web sites, but not another program or user on the same machine.
 
 Endpoints:
   GET  /                        -> the UI (token injected)
-  GET  /api/catalog             -> single source of truth: matrix + modules + profiles + frameworks
+  GET  /api/catalog             -> single source of truth: matrix + modules + profiles + frameworks + tiers
   GET  /api/modules             -> module catalog + taxonomy (flat)
   GET  /api/packs               -> loaded BYOE signature packs (id + rule count)
+  POST /api/discover            -> list a target's tools and resources without scanning it
   GET  /api/scans               -> scan history (summaries)
   POST /api/scans               -> run a scan {target, stdio, profile|modules} -> {id, meta, result}
   GET  /api/scans/stream?...    -> run a scan and stream live progress (SSE)
@@ -17,20 +20,36 @@ Endpoints:
   GET  /api/scans/{id}/graph    -> live attack-path / kill-chain from the findings
   DELETE /api/scans/{id}        -> delete a stored scan
   GET  /api/scans/{id}/report?format=json|sarif|html|navigator|summary
-  POST /api/ai/ask              -> BYO-key AI proxy (key via X-AI-Key header; never stored/logged)
+  POST /api/finding/fp          -> mark or unmark a stored finding as a false positive
+  POST /api/finding/manual      -> record the outcome of a manual check on a stored finding
+  POST /api/ai/ask              -> BYO-key AI proxy (key via X-AI-Key header; not kept or logged)
+  GET/POST/DELETE /api/ai/config -> model settings for the AI exploit tier (key held in memory only, never returned)
+  POST /api/triage              -> advisory AI triage of a stored scan
   POST /api/xserver             -> cross-server tool-shadowing analysis {targets[], stdio}
   POST /api/poc/memory          -> multi-turn memory-poisoning PoC (naive vs hardened)
+  POST /api/poc/exploit         -> replay a stored finding against a simulated agent
   POST /api/authz/confirm       -> two-identity BOLA confirmation (HTTP target, read-only)
   GET  /api/scope               -> network-scan authorization state {mode, file, entries}
   POST /api/scope               -> add a target to the live allow-list (session must already be authorized)
   DELETE /api/scope             -> remove a target from the live allow-list
   POST /api/scope/restrict      -> narrow an unrestricted session to a fresh empty allow-list
+  GET  /api/sources             -> discovery sources, and whether each has its API key
+  POST /api/hunt                -> passive OSINT collection (contacts no discovered host)
+  POST /api/hunt/probe          -> confirm the in-scope candidates (needs an explicit allow-list)
+  POST /api/hunt/rediff         -> hunt again, compare with the asset store, confirm what changed
+  GET/DELETE /api/assets        -> list or clear the asset store
+  DELETE /api/assets/{key}      -> forget matching assets
+  POST /api/correlate           -> offline correlation across the asset store
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
+import re
 import secrets
+import socket
+import sys
 import threading
 import time
 import urllib.parse
@@ -38,13 +57,15 @@ import urllib.request
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import audit, catalog, coverage, engine, report
-from .base import all_modules
+from . import audit, catalog, coverage, engine, paths, report
+from .base import all_modules, get_module
 from .models import Finding, ScanResult, Severity, Target
 from .scope import Scope
+from .triage import SUPPRESSED
 
 _TOKEN = ""
 _PORT = 8765
+_HOST = "127.0.0.1"
 _SCOPE = None   # operator authorization scope for ACTIVE web ops (set by serve())
 _SCOPE_FILE = None   # where live scope edits are persisted (the --scope-file path, or a default)
 _SCOPE_META = {}   # entry value -> {"added": iso-ts or None, "source": "cli"|"ui"}
@@ -108,8 +129,9 @@ def _persist_scope():
     try:
         os.makedirs(os.path.dirname(_SCOPE_FILE) or ".", exist_ok=True)
         with open(_SCOPE_FILE, "w", encoding="utf-8") as fh:
-            fh.write("# MCPloit network scope allow-list — one target per line "
-                      "(exact URL, hostname, or CIDR). Managed by the web UI; edits here\n"
+            fh.write("# MCPloit network scope allow-list — one target per line (URL, hostname, or CIDR).\n"
+                      "# A URL or hostname allows that whole host: every port and path, and its subdomains.\n"
+                      "# Managed by the web UI; edits here\n"
                       "# take effect on the next `mcploit serve --scope-file` start.\n")
             for v in _SCOPE.allow:
                 fh.write(v + "\n")
@@ -117,23 +139,14 @@ def _persist_scope():
         pass
 
 
-def _ui_path():
-    here = os.path.dirname(os.path.abspath(__file__))
-    for p in (os.path.join(here, "..", "ui", "index.html"),
-              os.path.join(os.getcwd(), "ui", "index.html")):
-        if os.path.exists(p):
-            return p
-    return None
-
-
 _STATE_CACHE = {"mtime": None, "data": None}   # parsed state.json (authoritative once _save runs)
-_GRAPH_CACHE = {}                                # per-scan attack-graph model (findings are immutable)
+_GRAPH_CACHE = {}                                # per-scan attack-graph model, dropped when a finding is triaged
 _STATE_LOCK = threading.RLock()                  # serialises the whole-file read-modify-write + cache
 
 
 def _load():
-    # Cache the PARSED state so we don't re-parse a large state.json on every request (the L-5
-    # latency fix). Returns a SHALLOW copy (fresh top dict + list, records shared) so callers may
+    # Cache the PARSED state so we don't re-parse a large state.json on every request.
+    # Returns a SHALLOW copy (fresh top dict + list, records shared) so callers may
     # append/rebind the scan list without touching the shared cache — that copy is O(#scans)
     # pointers, not a re-parse. The lock (with _save's in-place cache update) guarantees a reader
     # never sees a torn file or a stale copy: mtime is only a *secondary* invalidator, because its
@@ -226,7 +239,20 @@ def _mutate_finding(sid, fi, apply):
         raw = _risk_raw(res)
         rec["result"] = json.loads(report.to_json(res))
         _save(st)
+        _GRAPH_CACHE.pop(sid, None)              # the map leaves out dismissed findings
     return {"result": rec["result"], "meta": _summary(rec), "risk_raw": raw}
+
+
+def _remember(f):
+    """Keep the scan's own verdict the first time an analyst changes a finding."""
+    f.pre_confirmation = f.pre_confirmation or f.confirmation
+
+
+def _restore(f):
+    """Go back to the scan's own verdict. Records from before it was kept fall back to the old values."""
+    older = {"verified-observed": "manual-confirm-required", "manual-pending": "manual-confirm-required"}
+    f.confirmation = f.pre_confirmation or older.get(f.confirmation, "detected" if f.confirmation in SUPPRESSED else f.confirmation)
+    f.pre_confirmation = f.verify_independence = f.triage_reason = f.triage_by = f.triage_at = ""
 
 
 def _risk_raw(res):
@@ -240,11 +266,14 @@ def _risk_raw(res):
 
 def _summary(rec):
     r = rec.get("result", {})
+    if not re.fullmatch(r"[\w-]{1,64}", rec["id"]):
+        raise ValueError("bad scan id")
     prov = _provenance(r)
     return {"id": rec["id"], "target": rec["target"], "transport": rec["transport"],
             "profile": rec["profile"], "started": rec["started"], "dur": rec["dur"],
-            "risk": r.get("risk_score", 0.0), "n": len(r.get("findings", [])), "status": "done",
-            "provenance": prov["kind"], "prov_note": prov["note"], "endpoint": prov["endpoint"]}
+            "risk": float(r.get("risk_score") or 0.0), "n": len(r.get("findings", [])), "status": "done",
+            "provenance": prov["kind"], "prov_note": prov["note"], "endpoint": prov["endpoint"],
+            "opts": rec.get("opts")}          # None for scans saved before this field existed
 
 
 def _fjson(f):
@@ -257,12 +286,15 @@ def _fjson(f):
             "refs": getattr(f, "refs", []) or [], "target": getattr(f, "target", "")}
 
 
-def _record(target, stdio, mods, profile_label, result, dur):
-    """Persist a completed scan and return the stored record (shared by POST + SSE)."""
+def _record(target, stdio, mods, profile_label, result, dur, opts=None):
+    """Persist a completed scan and return the stored record (shared by POST + SSE). `opts` is what the
+    user chose (see _plan_scan), so a re-run can restore it."""
     sid = "s" + secrets.token_hex(4)
     rec = {"id": sid, "target": target, "transport": "stdio" if stdio else "http",
            "profile": profile_label,
            "started": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"), "dur": dur, "result": result}
+    if opts:
+        rec["opts"] = opts
     with _STATE_LOCK:   # atomic read-modify-write — no lost updates under concurrent scans
         st = _load()
         st["scans"].insert(0, rec)
@@ -311,7 +343,7 @@ def _graph_from_result(sid, result_dict):
     the findings; no hand-authoring, no AI."""
     g = _GRAPH_CACHE.get(sid)
     if g is not None:
-        return g   # a completed scan's findings never change, so its graph is stable
+        return g
     from . import attackpath2
     eps = result_dict.get("endpoints", []) or []
     tool_names = {t.get("name") for ep in eps for t in (ep.get("tools") or []) if t.get("name")}
@@ -325,12 +357,47 @@ def _graph_from_result(sid, result_dict):
     return g
 
 
-def _resolve_mods(profile, mods):
+def _resolve_mods(profile, mods, ex):
     if not mods and profile:
         resolved = catalog.resolve_profile(profile)
         if resolved:
-            return resolved
+            return catalog.with_tiers(resolved, ex["exploit"], ex["ai_exploit"])
     return mods
+
+
+def _tier(m):
+    return ("ai-exploit" if getattr(m, "requires_ai_exploit", False)
+            else "exploit" if getattr(m, "requires_exploit", False)
+            else "active" if getattr(m, "requires_active", False) else "passive")
+
+
+def _plan_scan(target, profile, modules, passive, ex):
+    """Work out what a scan request will run. Returns (module names or None, passive, history label, opts).
+    Raises ValueError with a readable reason when nothing would run: an empty scan must never be stored
+    as a clean one. `modules` is None when the request did not mention modules at all."""
+    if isinstance(modules, str):
+        modules = modules.split(",")
+    if not isinstance(modules, (list, type(None))):
+        raise ValueError("'modules' must be a list of names")
+    picked = list(dict.fromkeys(str(m).strip() for m in modules or [] if str(m).strip()))
+    if modules is not None and not picked and not profile:
+        raise ValueError("no modules selected")
+    if profile and not picked and catalog.resolve_profile(profile) is None:
+        raise ValueError("unknown profile '%s'" % profile)
+    mods = _resolve_mods(profile, picked, ex) or None
+    passive = not mods and passive
+    selected, skipped = engine.plan_modules(target, mods, ex["dry_run"], _ai_scan_opts(ex), passive)
+    if not selected:
+        raise engine.NothingToRun("no module to run: " + "; ".join(n + " " + why for n, why in skipped))
+    label = ("Custom \u00b7 %d module%s" % (len(selected), "" if len(selected) == 1 else "s") if picked
+             else profile or ("passive" if passive else "full"))
+    tiers = {_tier(m) for m in selected}
+    label += (" \u00b7 exploit" if "exploit" in tiers else "") + (" \u00b7 AI exploit" if "ai-exploit" in tiers else "")
+    opts = {"profile": None if picked else profile or None, "modules": picked or None, "exploit": ex["exploit"],
+            "ai_exploit": ex["ai_exploit"], "dry_run": ex["dry_run"],
+            # a profile leaves modules out by design; a module the user named, or a misspelled one, is worth a notice
+            "skipped": [{"module": n, "reason": why} for n, why in skipped if picked or get_module(n) is None]}
+    return mods, passive, label, opts
 
 
 def _clamp_timeout(v):
@@ -446,7 +513,7 @@ class Handler(BaseHTTPRequestHandler):
         body = self._read_body()
         if body is None:
             return self._json(400, {"error": "bad json"})
-        sid = (body.get("id") or "").strip()
+        sid = str(body.get("id") or "").strip()
         fi = self._finding_index(body)
         action = (body.get("action") or "fp").strip().lower()
         reason = (body.get("reason") or "").strip()[:500]
@@ -459,14 +526,10 @@ class Handler(BaseHTTPRequestHandler):
 
         def apply(f):
             if action == "unfp":
-                f.confirmation = f.pre_confirmation or "detected"
-                f.pre_confirmation = ""
-                f.triage_reason = ""
-                f.triage_by = ""
-                f.triage_at = ""
+                if f.confirmation in SUPPRESSED:         # a second undo must not change anything
+                    _restore(f)
             else:
-                if f.confirmation != "false-positive":
-                    f.pre_confirmation = f.confirmation
+                _remember(f)
                 f.confirmation = "false-positive"
                 f.triage_reason = reason
                 f.triage_by = by
@@ -484,11 +547,11 @@ class Handler(BaseHTTPRequestHandler):
                        "inconclusive": "manual-pending", "reset": "manual-confirm-required"}
 
     def _finding_manual(self):
-        """Record an analyst's Tier-3 manual-check outcome (no active target call here)."""
+        """Record the outcome of an analyst's manual check (no active target call here)."""
         body = self._read_body()
         if body is None:
             return self._json(400, {"error": "bad json"})
-        sid = (body.get("id") or "").strip()
+        sid = str(body.get("id") or "").strip()
         fi = self._finding_index(body)
         outcome = (body.get("outcome") or "").strip().lower()
         note = (body.get("note") or "").strip()[:500]
@@ -502,14 +565,13 @@ class Handler(BaseHTTPRequestHandler):
 
         def apply(f):
             if outcome == "reset":
-                f.confirmation = "manual-confirm-required"
-                f.verify_independence = ""
-                f.triage_reason = ""
-                f.triage_by = ""
-                f.triage_at = ""
-                return
-            f.confirmation = target_conf
-            f.verify_independence = "analyst-asserted"
+                return _restore(f)
+            _remember(f)
+            if f.pre_confirmation == "canary-confirmed" and outcome != "refuted":
+                f.confirmation = "canary-confirmed"      # the scan's proof is stronger than the manual check
+            else:
+                f.confirmation = target_conf
+                f.verify_independence = "analyst-asserted"
             f.triage_reason = note
             f.triage_by = by
             f.triage_at = ts
@@ -552,9 +614,10 @@ class Handler(BaseHTTPRequestHandler):
     def _read_body(self):
         try:
             ln = int(self.headers.get("Content-Length") or 0)
-            return json.loads(self.rfile.read(ln) or b"{}")
+            body = json.loads(self.rfile.read(ln) or b"{}")
         except Exception:
             return None
+        return body if isinstance(body, dict) else None
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
@@ -562,20 +625,19 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             if not self._guard(need_token=False):
                 return
-            p = _ui_path()
-            if not p:
-                return self._send(500, "text/plain", "ui/index.html not found")
-            html = open(p, "r", encoding="utf-8").read()
+            with open(paths.UI_INDEX, encoding="utf-8") as fh:
+                html = fh.read()
+            lab = "true" if os.path.isfile(os.path.join("lab", "mini_mcp_server.py")) else "false"
             netauth = "true" if (_SCOPE is not None and getattr(_SCOPE, "authorized", False)) else "false"
-            inj = ("<script>window.MCPLOIT_API=true;window.MCPLOIT_TOKEN=%s;window.MCPLOIT_NETAUTH=%s;</script>"
-                   % (json.dumps(_TOKEN), netauth))
+            inj = ("<script>window.MCPLOIT_API=true;window.MCPLOIT_TOKEN=%s;window.MCPLOIT_NETAUTH=%s;window.MCPLOIT_LAB=%s;"
+                   "window.MCPLOIT_BIND=%s;</script>" % (json.dumps(_TOKEN), netauth, lab, json.dumps(_HOST).replace("<", "\\u003c")))
             html = html.replace("</head>", inj + "</head>", 1)
             return self._send(200, "text/html; charset=utf-8", html)
         if not self._guard():
             return
         if path == "/api/catalog":
             try:
-                return self._json(200, catalog.build())
+                return self._json(200, dict(catalog.build(), tiers={m.name: _tier(m) for m in all_modules()}))
             except Exception as exc:
                 return self._json(500, {"error": "catalog failed: " + str(exc)[:200]})
         if path == "/api/modules":
@@ -604,7 +666,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/scans/stream":
             return self._stream_scan(u)
         if path == "/api/scans":
-            return self._json(200, [_summary(r) for r in _load()["scans"]])
+            rows = []
+            for rec in _load()["scans"]:
+                try:
+                    rows.append(_summary(rec))
+                except (AttributeError, KeyError, TypeError, ValueError):
+                    print("warning: a damaged saved scan was left out of the list", file=sys.stderr)
+            return self._json(200, rows)
         if path.startswith("/api/scans/"):
             sid = path.split("/")[3]
             rec = next((r for r in _load()["scans"] if r["id"] == sid), None)
@@ -633,40 +701,41 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(404, {"error": "not found"})
 
     def _stream_scan(self, u):
-        q = urllib.parse.parse_qs(u.query)
+        q = urllib.parse.parse_qs(u.query, keep_blank_values=True)     # an empty `modules` must not read as "not given"
         target = (q.get("target", [""])[0]).strip()
         if not target:
             return self._json(400, {"error": "target required"})
         stdio = (q.get("stdio", ["1"])[0]) not in ("0", "false", "")
         profile = (q.get("profile", [""])[0]).strip()
-        mods = [m for m in (q.get("modules", [""])[0]).split(",") if m] or None
-        mods = _resolve_mods(profile, mods)
-        passive = (not mods) and (q.get("passive", [""])[0] in ("1", "true"))
         ex = _scan_extras(lambda k, d="": (q.get(k, [d])[0]))
         sc = _active_scope(target, stdio)
         if sc is None:
             return self._json(403, {"error": "active scan of network target '" + target
                                     + "' is not authorized; start `mcploit serve --authorized --scope-file <f>` with an allowlist that includes it"})
+        tgt = Target(raw=("stdio:" + target) if stdio else target, authorized=True)
+        try:
+            mods, passive, label, opts = _plan_scan(tgt, profile, q.get("modules", [None])[0],
+                                                    q.get("passive", [""])[0] in ("1", "true"), ex)
+        except ValueError as exc:
+            return self._json(400, {"error": str(exc)[:400]})
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
-        raw = ("stdio:" + target) if stdio else target
         audit.record({"command": "web-scan", "target": target, "transport": "stdio" if stdio else "http",
-                      "exploit": ex["exploit"]})
+                      "exploit": ex["exploit"], "ai_exploit": ex["ai_exploit"]})
         t0 = time.time()
-        self._sse("start", {"target": target, "exploit": ex["exploit"]})
+        self._sse("start", {"target": target, "exploit": ex["exploit"], "skipped": opts["skipped"]})
         try:
-            res = engine.run_scan(Target(raw=raw, authorized=True), sc,
+            res = engine.run_scan(tgt, sc,
                                   modules=mods, passive=passive, dry_run=ex["dry_run"], timeout=ex["timeout"],
                                   options=_ai_scan_opts(ex),
                                   engagement=ex["engagement"],
                                   on_event=lambda kind, data: self._sse(kind, data))
             result = json.loads(report.to_json(res))
             dur = "%.1fs" % (time.time() - t0)
-            label = (profile or ("Custom \u00b7 %d modules" % len(mods) if mods else "Standard")) + (" \u00b7 exploit" if ex["exploit"] else "")
-            rec = _record(target, stdio, mods, label, result, dur)
+            rec = _record(target, stdio, mods, label, result, dur, opts)
             self._sse("done", {"id": rec["id"], "risk": result.get("risk_score", 0.0),
                                "n": len(result.get("findings", [])), "dur": dur})
         except Exception as exc:
@@ -808,7 +877,7 @@ class Handler(BaseHTTPRequestHandler):
         body = self._read_body()
         if body is None:
             return self._json(400, {"error": "bad json"})
-        sid = (body.get("id") or "").strip()
+        sid = str(body.get("id") or "").strip()
         rec = next((r for r in _load()["scans"] if r["id"] == sid), None)
         if not rec:
             return self._json(404, {"error": "scan not found"})
@@ -831,7 +900,7 @@ class Handler(BaseHTTPRequestHandler):
         body = self._read_body()
         if body is None:
             return self._json(400, {"error": "bad json"})
-        sid = (body.get("id") or "").strip()
+        sid = str(body.get("id") or "").strip()
         rec = next((r for r in _load()["scans"] if r["id"] == sid), None)
         if not rec:
             return self._json(404, {"error": "scan not found"})
@@ -897,23 +966,26 @@ class Handler(BaseHTTPRequestHandler):
         body = self._read_body()
         if body is None:
             return self._json(400, {"error": "bad json"})
-        target = (body.get("target") or "").strip()
+        target = str(body.get("target") or "").strip()
         if not target:
             return self._json(400, {"error": "target required"})
         stdio = bool(body.get("stdio"))
-        mods = _resolve_mods((body.get("profile") or "").strip(), body.get("modules") or None)
-        passive = (not mods) and bool(body.get("passive"))
         ex = _scan_extras(body.get)
         sc = _active_scope(target, stdio)
         if sc is None:
             return self._json(403, {"error": "active scan of network target '" + target
                                     + "' is not authorized; start `mcploit serve --authorized --scope-file <f>` with an allowlist that includes it"})
-        raw = ("stdio:" + target) if stdio else target
+        tgt = Target(raw=("stdio:" + target) if stdio else target, authorized=True)
+        try:
+            mods, passive, label, opts = _plan_scan(tgt, str(body.get("profile") or "").strip(), body.get("modules"),
+                                                    bool(body.get("passive")), ex)
+        except ValueError as exc:
+            return self._json(400, {"error": str(exc)[:400]})
         audit.record({"command": "web-scan", "target": target, "transport": "stdio" if stdio else "http",
-                      "exploit": ex["exploit"]})
+                      "exploit": ex["exploit"], "ai_exploit": ex["ai_exploit"]})
         t0 = time.time()
         try:
-            res = engine.run_scan(Target(raw=raw, authorized=True), sc,
+            res = engine.run_scan(tgt, sc,
                                   modules=mods, passive=passive, dry_run=ex["dry_run"], timeout=ex["timeout"],
                                   options=_ai_scan_opts(ex),
                                   engagement=ex["engagement"])
@@ -921,8 +993,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             return self._json(500, {"error": "scan failed: " + str(exc)[:200]})
         dur = "%.1fs" % (time.time() - t0)
-        label = (body.get("profile") or ("Custom \u00b7 %d modules" % len(mods) if mods else "Standard")) + (" \u00b7 exploit" if ex["exploit"] else "")
-        rec = _record(target, stdio, mods, label, result, dur)
+        rec = _record(target, stdio, mods, label, result, dur, opts)
         return self._json(200, {"id": rec["id"], "meta": _summary(rec), "result": result})
 
     def _sources_list(self):
@@ -969,6 +1040,7 @@ class Handler(BaseHTTPRequestHandler):
         """POST /api/hunt/probe — ACTIVE, scope-gated. Mirrors `mcploit hunt --probe`: collect ->
         enrich -> confirm the IN-SCOPE candidates through the bounded pool.
         REFUSED unless the server runs an explicit, non-wildcard scope allowlist."""
+        body = self._read_body()          # read it before any refusal, or Windows may drop the reply
         mode = _scope_mode()
         if mode != "allowlisted":
             return self._json(403, {"error": "hunt --probe requires an explicit, NON-wildcard scope "
@@ -976,7 +1048,6 @@ class Handler(BaseHTTPRequestHandler):
                                     "disabled or unrestricted ('*') scope is refused — passive discovery "
                                     "does not authorize probing every host it found."})
         scope = _SCOPE
-        body = self._read_body()
         if body is None:
             return self._json(400, {"error": "bad json"})
         query = (body.get("query") or "").strip() or None
@@ -1083,13 +1154,13 @@ class Handler(BaseHTTPRequestHandler):
         """POST /api/hunt/rediff — ONE-SHOT re-hunt + fleet diff (the UI form of `hunt --watch --once`):
         snapshot the store, re-hunt (persist), diff new/changed/gone-dark, then confirm ONLY the
         new/changed IN-SCOPE candidates. Scope-gated exactly like /api/hunt/probe (no wildcard)."""
+        body = self._read_body()          # read it before any refusal, or Windows may drop the reply
         mode = _scope_mode()
         if mode != "allowlisted":
             return self._json(403, {"error": "re-hunt & diff requires an explicit, NON-wildcard scope "
                                     "allowlist; start `mcploit serve --authorized --scope-file <f>`. A "
                                     "disabled or unrestricted ('*') scope is refused."})
         scope = _SCOPE
-        body = self._read_body()
         if body is None:
             return self._json(400, {"error": "bad json"})
         query = (body.get("query") or "").strip() or None
@@ -1141,7 +1212,7 @@ class Handler(BaseHTTPRequestHandler):
         body = self._read_body()
         if body is None:
             return self._json(400, {"error": "bad json"})
-        target = (body.get("target") or "").strip()
+        target = str(body.get("target") or "").strip()
         if not target:
             return self._json(400, {"error": "target required"})
         stdio = bool(body.get("stdio"))
@@ -1154,6 +1225,9 @@ class Handler(BaseHTTPRequestHandler):
             from . import discovery
             eps = discovery.discover(Target(raw=raw, authorized=True), sc,
                                      dry_run=bool(body.get("dry_run")), timeout=10.0) or []
+            errors = [e.capabilities.get("error") for e in eps]
+            if not eps or all(errors):
+                return self._json(200, {"error": "could not connect: " + str(next(iter(errors), "no endpoint found"))[:300]})
             out = []
             for e in eps:
                 tools = getattr(e, "tools", None) or []
@@ -1232,8 +1306,27 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(200, _scope_state())
 
 
+class _Server(ThreadingHTTPServer):
+    # On Windows, "address reuse" lets two servers share one port and the OLDER one keeps answering,
+    # so a restart with a new scope would silently show the old session. Claim the port for real.
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def serve(host="127.0.0.1", port=8765, open_browser=True, scope=None, scope_file=None):
-    global _TOKEN, _PORT, _SCOPE, _SCOPE_FILE, _SCOPE_META
+    global _TOKEN, _HOST, _PORT, _SCOPE, _SCOPE_FILE, _SCOPE_META
+    try:
+        httpd = _Server((host, port), Handler)
+    except OSError as exc:
+        busy = exc.errno == errno.EADDRINUSE or getattr(exc, "winerror", 0) in (10013, 10048)
+        print("error: " + ("port %d is already in use; stop the other server or pass --port" % port if busy
+                           else "cannot listen on %s:%d: %s" % (host, port, exc)), file=sys.stderr)
+        raise SystemExit(2)
+    _HOST = host
     _PORT = port
     _SCOPE = scope
     _SCOPE_FILE = scope_file
@@ -1241,7 +1334,6 @@ def serve(host="127.0.0.1", port=8765, open_browser=True, scope=None, scope_file
     if scope is not None and getattr(scope, "authorized", False) and list(scope.allow) != ["*"]:
         _SCOPE_META = {v: {"added": None, "source": "cli"} for v in scope.allow}
     _TOKEN = secrets.token_urlsafe(24)
-    httpd = ThreadingHTTPServer((host, port), Handler)
     url = "http://%s:%d/?token=%s" % (host, port, _TOKEN)
     print("MCPloit UI on " + url)
     _mode = _scope_mode()
@@ -1251,7 +1343,10 @@ def serve(host="127.0.0.1", port=8765, open_browser=True, scope=None, scope_file
         _net = "UNRESTRICTED — every network host in scope (no --scope-file; narrow it live from Targets & scope)"
     else:
         _net = "authorized (%d target%s allow-listed)" % (len(scope.allow), "" if len(scope.allow) == 1 else "s")
-    print("(127.0.0.1-bound, token-gated, Host-allow-listed; active network scans: " + _net + "; Ctrl-C to stop)")
+    print("(listening on %s, API token-gated, Host-allow-listed; active network scans: %s; Ctrl-C to stop)" % (host, _net))
+    if host not in ("127.0.0.1", "localhost", "::1") and not host.startswith("127."):
+        print("warning: %s is not a loopback address. Anyone who can reach this port can load the page, and the page "
+              "carries the session token." % host, file=sys.stderr)
     if open_browser:
         # Open the browser in a DAEMON THREAD — never inline. Some environments (e.g. a VS Code
         # remote terminal) intercept webbrowser.open() with a helper script that BLOCKS, which

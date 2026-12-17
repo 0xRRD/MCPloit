@@ -4,7 +4,7 @@ A tool with a user-controlled amount parameter (count / limit / rows / …) and 
 cap lets an attacker request an unbounded response — inflating token/compute cost ("denial of
 wallet", real incidents in the tens of thousands of dollars) or exhausting the agent's context.
 
-We confirm it BEHAVIORALLY (no static-only guessing, so no false positives): probe the param at
+We confirm it BEHAVIORALLY (no static-only guessing): probe the param at
 two bounded values (50 and 200 — deliberately moderate, never catastrophic) and fire only when
 the response SCALES with the request and shows no pagination/truncation cap. A server that caps
 the count, paginates, or ignores the param does not scale -> no finding. Read-like only:

@@ -14,6 +14,7 @@ from .byoe import loader as byoe_loader
 from .detect import engine as detect_engine
 from .mcp.versions import HANDSHAKE_VERSION
 from .models import Finding, Severity
+from .scope import open_target
 
 _SEV = {"info": Severity.INFO, "low": Severity.LOW, "medium": Severity.MEDIUM,
         "high": Severity.HIGH, "critical": Severity.CRITICAL}
@@ -146,7 +147,7 @@ class DnsRebind(Module):
             "Content-Type": "application/json", "Accept": "application/json, text/event-stream",
             "Origin": "http://mcploit-rebind.invalid"})
         try:
-            with urllib.request.urlopen(req, timeout=6) as r:  # noqa: S310
+            with open_target(req, timeout=6) as r:  # noqa: S310
                 status = getattr(r, "status", 200)
                 text = r.read(2000).decode("utf-8", "replace")
         except Exception:

@@ -6,10 +6,11 @@ import json as _json
 import os
 import sys
 
-from . import __version__, engine, profiles as profiles_mod, report
+from . import __version__, catalog, engine, profiles as profiles_mod, report
 from .a2a import cards as a2a_cards
-from .base import all_modules
+from .base import all_modules, get_module
 from .byoe import loader as byoe_loader, payloads as byoe_payloads, plugins as byoe_plugins
+from .mcp.transport_stdio import split_command
 from .models import Target
 from . import audit
 from .scope import Scope, ScopeError
@@ -148,10 +149,16 @@ class _ScanProgress:
 
 
 def _add_packs(args):
-    for p in (getattr(args, "signatures", None) or []):
-        byoe_loader.add_pack(p)
-    for p in (getattr(args, "payloads", None) or []):
-        byoe_payloads.add_pack(p)
+    """Load the packs named on the command line. False when one is unusable: scanning without the
+    rules the operator asked for would look like they found nothing."""
+    for flag, loader in (("signatures", byoe_loader), ("payloads", byoe_payloads)):
+        for p in (getattr(args, flag, None) or []):
+            try:
+                loader.add_pack(p)
+            except byoe_loader.PackError as exc:
+                print(f"error: cannot use --{flag} {p}: {exc}", file=sys.stderr)
+                return False
+    return True
 
 
 def _cmd_version(_args):
@@ -188,7 +195,8 @@ def _cmd_discover(args):
         print(f"error: target '{args.target}' is not in the authorized scope (--scope-file)", file=sys.stderr)
         return 2
     _warn_open_scope(args)
-    _add_packs(args)
+    if not _add_packs(args):
+        return 2
     raw = ("stdio:" + args.target) if args.stdio else args.target
     result = engine.run_scan(Target(raw=raw, authorized=args.authorized), scope,
                              modules=["disclosure"], dry_run=args.dry_run)
@@ -221,18 +229,30 @@ def _cmd_run(args):
             print(f"error: agent card '{src}' is not in the authorized scope (--scope-file)", file=sys.stderr)
             return 2
     _warn_open_scope(args)
-    _add_packs(args)
+    if not _add_packs(args):
+        return 2
     raw = ("stdio:" + args.target) if args.stdio else args.target
     mods = None
-    if getattr(args, "profile", None):
+    if getattr(args, "modules", None) is not None:
+        mods = [m.strip() for m in args.modules.split(",") if m.strip()]
+        if not mods:
+            print("error: --modules is empty (see `mcploit list-modules`)", file=sys.stderr)
+            return 2
+    elif getattr(args, "profile", None):
         prof = profiles_mod.load_profile(args.profile)
-        if prof is None:
+        mods = (prof.get("modules") or None) if prof else catalog.resolve_profile(args.profile)
+        if prof is None and mods is None:
             print(f"error: profile '{args.profile}' not found", file=sys.stderr)
             return 2
-        mods = prof.get("modules") or None          # an empty list means "no filter" (full)
-        if mods and getattr(args, "exploit", False) and not any(m.startswith("exploit.") for m in mods):
-            print(f"warning: profile '{args.profile}' has no exploit modules, so --exploit has no effect",
-                  file=sys.stderr)
+        if not isinstance(mods, (list, type(None))):
+            print(f"error: profile '{args.profile}': 'modules' must be a list of module names", file=sys.stderr)
+            return 2
+        if mods:                                    # an empty list means "no filter" (full)
+            mods = catalog.with_tiers(mods, getattr(args, "exploit", False), getattr(args, "ai_exploit", False))
+    unknown = [str(m) for m in mods or [] if get_module(m) is None]
+    if unknown:
+        print("error: unknown module(s): " + ", ".join(unknown) + " (see `mcploit list-modules`)", file=sys.stderr)
+        return 2
     options = {"mcp_config": getattr(args, "mcp_config", None),
                "advertised": _load_advertised_card(getattr(args, "advertised_card", None)),
                "advertised_source": "card-file" if getattr(args, "advertised_card", None) else None,
@@ -257,10 +277,21 @@ def _cmd_run(args):
     progress = None
     if args.format == "terminal" and not getattr(args, "no_progress", False):
         progress = _ScanProgress(raw)
-    result = engine.run_scan(Target(raw=raw, authorized=args.authorized), scope,
-                             modules=mods, dry_run=args.dry_run, options=options,
-                             passive=getattr(args, "passive", False), timeout=getattr(args, "timeout", None),
-                             engagement=engagement, on_event=progress)
+    target, passive = Target(raw=raw, authorized=args.authorized), getattr(args, "passive", False)
+    selected, skipped = engine.plan_modules(target, mods, args.dry_run, options, passive)
+    if mods and selected:
+        for name, why in skipped:
+            print(f"note: {name} did not run: it {why}", file=sys.stderr)
+    elif not mods and (args.dry_run or passive) and (options["exploit"] or options["ai_exploit"]):
+        print("note: the exploit tier did not run: it cannot run "
+              + ("in a dry run" if args.dry_run else "with --passive"), file=sys.stderr)
+    try:
+        result = engine.run_scan(target, scope, modules=mods, dry_run=args.dry_run, options=options,
+                                 passive=passive, timeout=getattr(args, "timeout", None),
+                                 engagement=engagement, on_event=progress)
+    except engine.NothingToRun as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     if progress:
         progress.finish()
     audit.record({"command": "run", "target": raw, "operator": getattr(args, "operator", None),
@@ -360,6 +391,7 @@ def _cmd_a2a(args):
 
 
 def _cmd_selftest(_args):
+    from . import netdiscovery, paths
     from .models import Target as T
     ok = True
     names = {m.name for m in all_modules()}
@@ -375,6 +407,9 @@ def _cmd_selftest(_args):
     ok &= {"toolpoison.detect", "disclosure", "linejump"} <= mods
     ok &= r.risk_score >= 8.0
     ok &= "2.1.0" in report.to_sarif(r) and "MCPloit report" in report.to_html(r)
+    # every kind of data file came with the installation
+    ok &= bool(byoe_loader.active_rules() and byoe_payloads.active_payloads() and netdiscovery.load_fingerprints())
+    ok &= bool(profiles_mod.load_profile("quick")) and os.path.exists(paths.UI_INDEX) and bool(os.listdir(paths.packs("allowlists")))
     print("selftest:", "PASS" if ok else "FAIL",
           f"(modules={len(names)}, findings={len(r.findings)}, risk={r.risk_score}, "
           f"rules={len(byoe_loader.active_rules())})")
@@ -389,7 +424,7 @@ def _cmd_proxy(args):
         print("error: proxy currently supports --stdio targets only", file=sys.stderr)
         return 2
     from .proxy import stdio_relay
-    stdio_relay.run_relay(args.target.split(), mutate=args.mutate, record=args.record)
+    stdio_relay.run_relay(split_command(args.target), mutate=args.mutate, record=args.record)
     return 0
 
 
@@ -494,6 +529,7 @@ def _hunt_watch_alert(cycle, cands, diff, findings, probed, after):
         print("  DARK     %s  (not re-seen this cycle)" % k)
     for f in findings:
         print("  [%s] %s  %s" % (getattr(f.severity, "value", f.severity), f.module, f.title))
+    sys.stdout.flush()
 
 
 def _hunt_watch(args, keys, limiter, session, include, exclude):
@@ -571,6 +607,15 @@ def _cmd_hunt(args):
     persist = not getattr(args, "no_store", False)
     if getattr(args, "watch", False):
         return _hunt_watch(args, keys, limiter, session, include, exclude)
+    if args.probe:                                   # ACTIVE path: fail closed before anything is collected
+        try:
+            scope = _scope(args.authorized, args.scope_file)
+            scope.require()
+        except ScopeError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        if _refuse_open_scope(scope):
+            return 2
     _store = {}
 
     def _on_ev(kind, data, _s=_store):
@@ -594,15 +639,6 @@ def _cmd_hunt(args):
     if not args.probe:
         _emit_candidates(cands, args.format if args.format in ("terminal", "json", "jsonl") else "terminal")
         return 0
-    # ACTIVE probe path — hardened gate (fail-closed, non-wildcard scope required)
-    try:
-        scope = _scope(args.authorized, args.scope_file)
-        scope.require()
-    except ScopeError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    if _refuse_open_scope(scope):
-        return 2
     # ACTIVE enrichment (scope-gated): fold advertised metadata from any named active source
     # (e.g. wellknown) into the in-scope candidates before the confirm handshake.
     cands = runner.enrich(cands, scope, session=session, keys=keys, query=args.query,
@@ -733,7 +769,11 @@ def _cmd_coverage(args):
 
 def _cmd_serve(args):
     from . import webui
-    scope = _scope(args.authorized, args.scope_file) if args.authorized else None
+    try:
+        scope = _scope(args.authorized, args.scope_file) if args.authorized else None
+    except ScopeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     webui.serve(args.host, args.port, scope=scope, scope_file=args.scope_file)
     return 0
 
@@ -763,6 +803,7 @@ def _cmd_watch(args):
                   + " findings=" + str(len(cur)) + " new=" + str(len(new)))
             for n in new:
                 print("  NEW [" + n["severity"] + "] " + n["module"] + "  " + n["title"])
+            sys.stdout.flush()                       # a monitor is often piped to a log: show alerts now
             prev = cur
             if args.once:
                 break
@@ -812,32 +853,15 @@ def _cmd_pack(args):
         return 2
     if args.action == "validate":
         try:
-            with open(args.path, encoding="utf-8") as fh:
-                if args.path.endswith((".yaml", ".yml")):
-                    import yaml  # optional
-                    d = yaml.safe_load(fh)
-                else:
-                    d = _j.load(fh)
-        except ImportError:
-            print("error: YAML packs need PyYAML (pip install pyyaml)", file=sys.stderr)
-            return 2
-        except Exception as exc:
+            d = loader.read_pack(args.path)
+        except loader.PackError as exc:
             print("INVALID: " + str(exc))
             return 1
-        errs = []
-        if "id" not in d:
-            errs.append("missing id")
-        if "rules" not in d and "payloads" not in d:
-            errs.append("no rules or payloads")
-        for r in d.get("rules", []):
-            if "id" not in r:
-                errs.append("a rule is missing id")
-            if r.get("type") not in (None, "regex", "word", "unicode", "nfkc", "structural"):
-                errs.append("bad rule type: " + str(r.get("type")))
+        errs = loader.problems(d)
         if errs:
-            print("INVALID: " + "; ".join(errs))
+            print("INVALID: " + "\n         ".join(errs))
             return 1
-        print("valid: " + d.get("id", "?") + " (" + str(len(d.get("rules", []))) + " rules, "
+        print("valid: " + str(d["id"]) + " (" + str(len(d.get("rules", []))) + " rules, "
               + str(len(d.get("payloads", []))) + " payloads)")
         return 0
     if args.action == "verify":
@@ -858,9 +882,9 @@ def _hijack_langgraph(args):
     if not args.stdio:
         print("error: --agent langgraph requires --stdio (the MCP server launch command)", file=sys.stderr)
         return 2
-    cmd = args.target.split()
+    cmd = split_command(args.target)
     canary = new_canary("HIJACK")
-    print("MCPloit Tier-1 LangGraph hijack PoC (real framework)")
+    print("MCPloit LangGraph hijack PoC (real framework)")
     print("  MCP server: " + args.target + "   | model: " + args.model)
     print("  injected canary: " + canary + "   [ATLAS AML.T0051.001 | OWASP ASI06/ASI01]")
     naive = langgraph_agent.run(cmd, canary, args.model, hardened=False)
@@ -1004,7 +1028,10 @@ def _cmd_matrix(args):
 
 def build_parser():
     p = argparse.ArgumentParser(prog="mcploit", description="MCPloit — authorized MCP/agent exploitation framework.")
-    p.add_argument("--no-plugins", action="store_true", help="disable user Python plugins")
+    pl = p.add_mutually_exclusive_group()
+    pl.add_argument("--no-plugins", action="store_true", help="do not load your Python plugins from ~/.mcploit/plugins")
+    pl.add_argument("--project-plugins", action="store_true",
+                    help="also run the Python plugins in ./.mcploit/plugins (only in a folder you trust)")
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("version", help="print version").set_defaults(func=_cmd_version)
     sub.add_parser("list-modules", help="list modules + taxonomy").set_defaults(func=_cmd_list_modules)
@@ -1222,7 +1249,8 @@ def build_parser():
             sp.add_argument("--operator", default=None, help="operator name (audit)")
             sp.add_argument("--ticket", default=None, help="authorization/ticket ref (audit)")
             sp.add_argument("--engagement", default=None, help="engagement name (audit)")
-            sp.add_argument("--profile", default=None, help="scan profile name (e.g. quick, full)")
+            sp.add_argument("--profile", default=None, help="scan profile name (quick, passive, full, or your own)")
+            sp.add_argument("--modules", default=None, help="run only these modules (comma-separated names)")
             sp.add_argument("--format", choices=["terminal", "json", "sarif", "html"], default="terminal")
             sp.add_argument("--output", default=None, help="write report to file")
             sp.add_argument("--summary", action="store_true", help="print an executive risk report card")
@@ -1239,14 +1267,12 @@ def main(argv=None):
         except (AttributeError, ValueError):
             pass
     args = build_parser().parse_args(argv)
-    if not byoe_loader.builtin_available():
-        print("warning: built-in signature packs not found, so most detections are disabled. "
-              "Install with `pip install -e .` from a clone (see INSTALL.md).", file=sys.stderr)
-    if not getattr(args, "no_plugins", False):
-        try:
-            byoe_plugins.load(enabled=True)
-        except Exception:
-            pass
+    out = getattr(args, "output", None)
+    if out and (os.path.isdir(out) or not os.path.isdir(os.path.dirname(os.path.abspath(out)))):
+        print(f"error: cannot write --output {out}: " + ("it is a folder" if os.path.isdir(out) else "the folder does not exist"),
+              file=sys.stderr)                      # say so before the scan, not after it
+        return 2
+    byoe_plugins.load(enabled=not args.no_plugins, project=args.project_plugins)
     return args.func(args)
 
 

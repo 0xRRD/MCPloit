@@ -5,12 +5,11 @@ from __future__ import annotations
 import os
 import uuid
 
-from . import config_scan
+from . import config_scan, paths
 from .base import Module, register
 from .models import Finding, Severity
 
-_ALLOW_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                           "packs", "allowlists", "known-packages.txt")
+_ALLOW_PATH = os.path.join(paths.packs("allowlists"), "known-packages.txt")
 
 
 def _fid():

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mcploit"
-version = "1.0.0"
+dynamic = ["version"]
 description = "MCPloit — authorized MCP/agent exploitation framework"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -12,12 +12,21 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "RRD" }]
 keywords = ["mcp", "agent-security", "red-team", "ai-security", "exploitation-framework"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Information Technology",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+]
 # Zero third-party runtime dependencies — pure Python stdlib.
 dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
-http = ["httpx>=0.27"]
 yaml = ["pyyaml>=6"]
 langchain = ["langchain>=0.3", "langgraph>=0.3", "langchain-mcp-adapters>=0.1", "langchain-ollama>=0.2"]
 
@@ -28,8 +37,14 @@ Documentation = "https://github.com/0xRRD/MCPloit/tree/main/docs"
 [project.scripts]
 mcploit = "mcploit.cli:app"
 
+[tool.setuptools.dynamic]
+version = { attr = "mcploit.__version__" }
+
 [tool.setuptools.packages.find]
 include = ["mcploit*"]
+
+[tool.setuptools.package-data]
+mcploit = ["packs/**/*", "ui/*"]
 
 [tool.mypy]
 python_version = "3.10"

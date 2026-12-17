@@ -2,8 +2,7 @@
 
 An untrusted tool parameter flows into an RFC 4515 search filter (or RFC 4514 DN), so LDAP
 metacharacters ( ) & | * \\ are parsed as filter SYNTAX rather than a literal value — auth bypass /
-directory disclosure. See
-research/mcp-vuln-detection/results/LDAP_Injection.json. PortSwigger warns naive difference-based LDAP
+directory disclosure. PortSwigger warns naive difference-based LDAP
 tests are FP-prone, so EVERY raw-metachar payload is sent with its RFC-4515-ESCAPED twin as the benign
 control and a finding requires the escaped twin to behave correctly:
 

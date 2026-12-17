@@ -2,6 +2,8 @@ name: ci
 on:
   push: { branches: [main] }
   pull_request: {}
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -22,3 +24,9 @@ jobs:
         run: python -m mcploit.cli selftest
       - name: Unit tests
         run: python -m pytest -q
+      - name: Built wheel works outside the source tree
+        run: |
+          python -m pip wheel . --no-deps -w "$RUNNER_TEMP/dist"
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install "$RUNNER_TEMP"/dist/*.whl
+          cd "$RUNNER_TEMP" && venv/bin/mcploit selftest

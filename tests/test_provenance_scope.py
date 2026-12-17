@@ -1,16 +1,16 @@
 """Trust & safety lock-in.
 
-F-SCOPE  : the scope allow-list must match a target's HOST exactly or as a dotted
-           subdomain — never a bare substring (a substring match authorises hosts
-           outside the engagement, e.g. 'example.com' -> 'notexample.com.evil.net').
-C-1 / F-CONNFAIL : a persisted scan must carry honest PROVENANCE so the UI never shows
-           an offline dry-run mock, or a scan that never connected, as a real assessment.
+Scope      : the scope allow-list must match a target's HOST exactly or as a dotted
+             subdomain — never a bare substring (a substring match authorises hosts
+             outside the engagement, e.g. 'example.com' -> 'notexample.com.evil.net').
+Provenance : a persisted scan must carry honest PROVENANCE so the UI never shows
+             an offline dry-run mock, or a scan that never connected, as a real assessment.
 """
 from mcploit.scope import Scope
 from mcploit import webui
 
 
-# ---- F-SCOPE ---------------------------------------------------------------
+# ---- scope -----------------------------------------------------------------
 def _c(allow, target):
     return Scope(authorized=True, allow=allow).contains(target)
 
@@ -47,7 +47,7 @@ def test_scope_wildcard_failclosed_and_caseinsensitive():
 
 def test_scope_host_is_authority_not_url_userinfo():
     # 'http://example.com@evil.com/' authorises evil.com (the real host), which is out of scope —
-    # the gate must not read the in-scope name out of the userinfo (review finding R6).
+    # the gate must not read the in-scope name out of the userinfo.
     assert not _c(["example.com"], "http://example.com@evil.com/path")
     assert not _c(["example.com"], "http://example.com:8080@evil.com/")
     # a real userinfo on an in-scope host is still allowed
@@ -71,7 +71,7 @@ def test_scope_ipv6_literal_matches():
     assert _c(["::1"], "[::1]:9001")
 
 
-# ---- C-1 / F-CONNFAIL provenance -------------------------------------------
+# ---- provenance ------------------------------------------------------------
 def _rec(endpoints, findings=None, risk=0.0):
     return {"id": "s1", "target": "python3 -m thing", "transport": "stdio",
             "profile": "full", "started": "now", "dur": "1s",

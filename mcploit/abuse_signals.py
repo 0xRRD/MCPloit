@@ -1,9 +1,8 @@
 """Shared, pure signal helpers for MCP sampling/elicitation abuse detection.
 
-Marker families + thresholds are vetted by research/mcp-vuln-detection/results/Sampling_Elicitation_Abuse.json
-(spec-checked against modelcontextprotocol.io 2025-06-18 / 2025-11-25). No @register class here — this is a
+Marker families + thresholds are spec-checked against modelcontextprotocol.io 2025-06-18 / 2025-11-25. No @register class here — this is a
 helper imported by mcp.inference-probe (sampling) and mcp.elicitation, so it carries NO engine wiring and is
-unit-tested directly. The zero-FP contract lives in the CALLERS: presence of sampling/elicitation is INFO; a
+unit-tested directly. The contract that keeps false positives down lives in the CALLERS: presence of sampling/elicitation is INFO; a
 finding requires a MARKER hit, a breadth value, a volume/threshold breach, or a spec MUST-NOT violation.
 """
 from __future__ import annotations

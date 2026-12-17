@@ -28,6 +28,7 @@ import uuid
 from .base import Module, register
 from .mcp.versions import HANDSHAKE_VERSION
 from .models import Finding, Severity
+from .scope import open_target
 
 # Akto-style response-similarity threshold: if identity B's response is >= this
 # fraction identical to identity A's, B effectively received A's object.
@@ -207,7 +208,7 @@ def _http_tool_call(url, headers, tool, args, timeout=15):
 
     def post(msg, hdr):
         req = urllib.request.Request(url, data=_json.dumps(msg).encode(), headers=hdr, method="POST")
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with open_target(req, timeout=timeout) as r:
             sid = r.headers.get("Mcp-Session-Id")
             body = r.read(5_000_000).decode()  # cap body from a hostile endpoint
         if "event:" in body and "data:" in body:

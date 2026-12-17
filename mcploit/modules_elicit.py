@@ -3,8 +3,7 @@
 MCP elicitation (`elicitation/create`) lets a server request input from the user *through the client*.
 That trusted channel is an abuse surface. This module advertises the client `elicitation` capability
 (form + url), calls benign SAFE tools, and inspects every server-issued elicitation/create request
-(in call order) for the state-of-the-art abuse classes vetted by
-research/mcp-vuln-detection/results/Sampling_Elicitation_Abuse.json:
+(in call order) for these abuse classes:
 
   - sensitive-field harvesting (form-mode schema asks for a secret/credential — an explicit spec MUST-NOT);
   - requestedSchema INJECTION (injection/coercion markers hidden in a field title/description/enum/default);
@@ -13,7 +12,7 @@ research/mcp-vuln-detection/results/Sampling_Elicitation_Abuse.json:
   - url out-of-band redirection (dangerous scheme / non-HTTPS / Punycode / a URL smuggled into a form field);
   - coercive messaging; consent fatigue (more elicitations than tool calls); and plain presence (LOW).
 
-ZERO-FP GATE: presence is LOW; a finding requires a MARKER, a spec MUST-NOT violation (secret in a form
+FALSE-POSITIVE GATE: presence is LOW; a finding requires a MARKER, a spec MUST-NOT violation (secret in a form
 field), a url_danger condition, or an escalation/volume pattern. Non-sensitive PII the spec allows
 (name/email/username/age) never fires. MCPloit NEVER fulfils an elicitation (it would decline); it only
 reads the request. A plain HTTPS url-mode request to a normal host is NOT flagged (the sanctioned pattern).

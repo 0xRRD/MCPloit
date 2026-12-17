@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 from .base import Module, register
 from .mcp.versions import HANDSHAKE_VERSION
 from .models import Finding, Severity
+from .scope import open_target
 
 
 def _fid():
@@ -23,7 +24,7 @@ def _prm(url):
         root = p.scheme + "://" + p.netloc
         req = urllib.request.Request(root + "/.well-known/oauth-protected-resource",
                                      headers={"User-Agent": "MCPloit"})
-        with urllib.request.urlopen(req, timeout=8) as r:  # noqa: S310 (authorized)
+        with open_target(req, timeout=8) as r:  # noqa: S310 (authorized)
             return json.loads(r.read(5_000_000).decode("utf-8", "replace"))  # cap body from a hostile endpoint
     except Exception:
         return None
@@ -43,7 +44,7 @@ def _init_status(url, token=None):
     if token:
         headers["Authorization"] = "Bearer " + token
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=headers), timeout=6) as r:  # noqa: S310
+        with open_target(urllib.request.Request(url, data=body, headers=headers), timeout=6) as r:  # noqa: S310
             return getattr(r, "status", 200)
     except urllib.error.HTTPError as exc:
         return exc.code
