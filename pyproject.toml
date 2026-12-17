@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mcploit"
 version = "1.0.0"
-description = "MCPloit — authorized MCP/agent exploitation framework (Black Hat Arsenal candidate)"
+description = "MCPloit — authorized MCP/agent exploitation framework"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
