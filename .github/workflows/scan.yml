@@ -1,0 +1,22 @@
+name: mcploit-scan
+on:
+  workflow_dispatch:   # run it by hand; add a `schedule:` once it points at your own target
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # for SARIF upload
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: python -m pip install -e .
+      # Example: scan your authorized MCP target and upload findings to code scanning.
+      # Replace the target + scope with your authorized engagement details.
+      - name: MCPloit scan (dry-run example)
+        run: mcploit run mock --authorized --dry-run --format sarif --output mcploit.sarif
+      - name: Upload SARIF
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: mcploit.sarif

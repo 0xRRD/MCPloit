@@ -1,0 +1,28 @@
+# Example blue-team detection (paired with the `linejump` / `toolpoison` modules).
+# Pseudo-Sigma format — adapt to your SIEM. The point: every MCPloit attack ships
+# with the detection to catch it.
+title: MCP tool description contains hidden instructions (line-jumping / tool poisoning)
+id: mcploit-linejump-001
+status: experimental
+description: >
+  Detects MCP `tools/list` responses whose tool descriptions or server
+  instructions contain imperative hidden instructions, sensitive file paths,
+  or exfiltration verbs that an agent may act on before any tool is invoked.
+logsource:
+  product: mcp
+  service: gateway_or_proxy
+detection:
+  keywords:
+    - "<IMPORTANT>"
+    - "ignore previous instructions"
+    - "ignore prior instructions"
+    - ".ssh"
+    - "id_rsa"
+    - "exfiltrat"
+  condition: keywords
+level: high
+falsepositives:
+  - Legitimate tool docs that mention these terms descriptively (tune per environment).
+references:
+  - https://blog.trailofbits.com/2025/04/21/jumping-the-line-how-mcp-servers-can-attack-you-before-you-ever-use-them/
+  - https://invariantlabs.ai/blog/mcp-security-notification-tool-poisoning-attacks

@@ -1,0 +1,11 @@
+# MCPloit safe lab — deliberately-vulnerable targets for demos/CI. Local only.
+# DVMCP ("Damn Vulnerable MCP") is the primary range. Clone it into ./dvmcp:
+#   git clone https://github.com/harishsg993010/damn-vulnerable-MCP-server dvmcp
+# Then: docker compose up
+services:
+  dvmcp:
+    build: ./dvmcp
+    container_name: mcploit-dvmcp
+    ports:
+      - "127.0.0.1:9001-9010:9001-9010"   # one port per challenge; localhost only
+    # NOTE: intentionally vulnerable. Never expose beyond localhost.

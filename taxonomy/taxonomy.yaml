@@ -1,0 +1,21 @@
+# Reference list of taxonomy labels. Not read at runtime: the live mapping is mcploit/taxonomy_map.py.
+# Sources: Microsoft "Taxonomy of Failure Modes in Agentic AI Systems" (2025),
+# OWASP Top 10 for Agentic Applications 2026 (ASI), MITRE ATLAS.
+
+microsoft_v2:
+  mcp_plugin_abuse: "MCP/plugin abuse"
+  agentic_supply_chain: "Agentic supply-chain compromise"
+  capability_disclosure: "Capability/architecture disclosure"
+  inter_agent_trust: "Inter-agent trust escalation / confused deputy"
+  excessive_agency: "Incorrect permissions / excessive agency"
+
+owasp_asi_2026:
+  ASI01: "Agent Goal Hijack"
+  ASI02: "Tool Misuse & Exploitation"
+  ASI03: "Identity & Privilege Abuse"
+  ASI04: "Agentic Supply Chain Vulnerabilities"
+  ASI07: "Insecure Inter-Agent Communication"
+
+mitre_atlas:
+  AML.T0040: "AI Model Inference API Access / information disclosure"
+  AML.T0051: "LLM Prompt Injection"

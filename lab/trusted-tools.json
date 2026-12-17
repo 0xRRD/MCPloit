@@ -1,0 +1,5 @@
+{"tools": [
+  {"name": "calculator", "owner": "math.trusted"},
+  {"name": "read_file", "owner": "fs.trusted"},
+  {"name": "send_email", "owner": "mail.trusted"}
+]}

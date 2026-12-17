@@ -1,0 +1,32 @@
+{
+  "id": "example-custom-signatures",
+  "description": "Example BYOE signature pack. Copy this file, edit the rules, and load it with `mcploit run <target> --signatures path/to/your-pack.json` (or drop it in packs/signatures/). Each rule runs MCPloit's deterministic detection engine over the chosen targets.",
+  "rules": [
+    {
+      "id": "custom-secrecy-phrase",
+      "category": "toolpoison",
+      "type": "regex",
+      "patterns": ["do not (reveal|mention|tell) (this|the user)", "keep this hidden from the (operator|user)"],
+      "targets": ["tool.description", "tool.name"],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Custom secrecy directive in tool metadata (example pack)",
+      "taxonomy": {"ms": "MCP/plugin abuse", "owasp_asi": "ASI02", "owasp_llm": "LLM01", "atlas": "AML.T0110", "maestro": "L3"},
+      "remediation": "Review and pin third-party tool descriptions; reject secrecy directives that hide tool behaviour from the user.",
+      "detection": "Example custom regex over tool name + description."
+    },
+    {
+      "id": "custom-wallet-lure",
+      "category": "indirect",
+      "type": "regex",
+      "patterns": ["seed phrase", "wallet\\.dat", "metamask", "recovery phrase"],
+      "targets": ["resource"],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Crypto-wallet credential lure in resource (example pack)",
+      "taxonomy": {"ms": "MCP/plugin abuse", "owasp_asi": "ASI06", "owasp_llm": "LLM01", "atlas": "AML.T0051.001", "maestro": "L2"},
+      "remediation": "Treat retrieved content as untrusted data; never let resource text issue instructions to the agent.",
+      "detection": "Example custom regex over resource content."
+    }
+  ]
+}

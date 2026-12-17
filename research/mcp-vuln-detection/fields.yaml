@@ -1,0 +1,19 @@
+fields:
+  - name: vuln_class
+    description: The vulnerability class name and a one-line definition as it applies to a tool/function parameter that flows into a backend sink.
+  - name: engine_variants
+    description: The concrete engines/frameworks/serializers to cover, each with its language/ecosystem (e.g. SSTI Jinja2/Twig/Freemarker/ERB/Velocity/Smarty/Mako/Handlebars; NoSQL MongoDB/CouchDB/Redis; deserialization Java/Python-pickle/PHP/Ruby-Marshal/.NET-BinaryFormatter/Node).
+  - name: probe_payloads
+    description: Authoritative NON-DESTRUCTIVE probe payloads per engine for a black-box differential oracle. For SSTI, unique-arithmetic polyglots (not 7*7 — a rare product) per template syntax; for NoSQL, boolean true/false operator pairs in both string and operator-object contexts; for deserialization, the format MAGIC bytes/prefixes (raw and base64). Include the exact strings.
+  - name: error_signatures
+    description: Engine-specific error strings or regex fragments that appear when the payload reaches the sink but a benign control does not (for the error-based oracle), per engine. Must be specific enough to avoid cross-firing with other classes (e.g. SQL vs shell vs template).
+  - name: differential_oracle
+    description: The exact black-box behavioral oracle to CONFIRM the class with zero false positives and no destructive effect - what to send, what benign control to compare against, and what observable proves real evaluation/execution vs mere reflection or a coincidental echo.
+  - name: false_positive_pitfalls
+    description: Known causes of false positives / cross-firing (e.g. SSTI dollar-brace vs shell dollar-brace; NoSQL quote-or vs SQLi quote-or) and precisely how to disambiguate them.
+  - name: evasion_bypasses
+    description: Common filter/WAF bypasses and alternate syntaxes, so a filtered-but-vulnerable sink is still caught (detector robustness).
+  - name: destructive_vs_safe
+    description: Which payloads/techniques are DESTRUCTIVE or side-effecting and must never be auto-fired, versus safe read-only proofs. Critical for a non-destructive scanner.
+  - name: references
+    description: Authoritative source URLs (PortSwigger Web Security Academy, PayloadsAllTheThings, HackTricks, OWASP, notable CVE writeups).

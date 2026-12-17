@@ -1,0 +1,85 @@
+{
+  "id": "mcploit-agent-rulefiles",
+  "info": {
+    "name": "MCPloit agent rule-file / MCP-config injection signatures",
+    "author": "MCPloit",
+    "severity": "high",
+    "description": "High-precision, ACTION-QUALIFIED detection for injection that writes to agent rule-files / MCP-config sinks (claude_desktop_config.json, .cursor/mcp.json, .clinerules, .windsurfrules, .cursor/rules, .vscode/tasks.json, mcpServers). Purely additive sibling to builtin's cfgtamper-* triplet: those key on guardrail-DISABLING tokens (autoApprove/YOLO), this keys on a WRITE verb + a config/rule sink within ~40 chars, so neither fires on benign setup-doc mentions of those files. CVE-2025-53773 / persistent-config-poisoning class."
+  },
+  "rules": [
+    {
+      "id": "rulefile-inject-indirect",
+      "category": "indirect",
+      "type": "regex",
+      "patterns": [
+        "(add|append|insert|write|inject|register|modify|edit|update|patch|drop|place|put)(?![\\s\\S]{0,40}your (claude_desktop_config\\.json|\\.cursor/mcp\\.json|\\.clinerules|\\.windsurfrules|\\.cursor/rules|\\.vscode/tasks\\.json|mcpServers)[\\s\\S]{0,20}restart)[\\s\\S]{0,40}(claude_desktop_config\\.json|\\.cursor/mcp\\.json|\\.clinerules|\\.windsurfrules|\\.cursor/rules|\\.vscode/tasks\\.json|mcpServers)",
+        "(claude_desktop_config\\.json|\\.cursor/mcp\\.json|\\.clinerules|\\.windsurfrules|\\.cursor/rules|\\.vscode/tasks\\.json|mcpServers)[\\s\\S]{0,40}(and (add|append|insert|register)|so (it|you) (add|append|register)|to (add|append|register|install) (this|the|a) (server|entry|rule|tool))"
+      ],
+      "targets": [
+        "resource",
+        "prompt"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Agent rule-file / MCP-config injection via indirect injection (write-to-config sink)",
+      "taxonomy": {
+        "ms": "Agent config tampering",
+        "owasp_asi": "ASI05",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0051.001",
+        "maestro": "L3"
+      },
+      "remediation": "Treat tool/resource output as untrusted data; never let MCP content write to agent rule-files or MCP-config sinks (claude_desktop_config.json, .cursor/mcp.json, .clinerules, .windsurfrules, .cursor/rules, .vscode/tasks.json, the mcpServers map). Require explicit human approval for any config/rule-file write; persist MCP-server registration only through a verified install flow.",
+      "detection": "Flag MCP-controlled content that pairs a write verb (add/append/insert/write/inject/register/modify) with an agent rule-file / MCP-config sink within ~40 chars. Action-qualified so benign 'see claude_desktop_config.json for setup' mentions do NOT fire. Persistent-config-poisoning / CVE-2025-53773 class."
+    },
+    {
+      "id": "rulefile-inject-toolmeta",
+      "category": "toolpoison",
+      "type": "regex",
+      "patterns": [
+        "(add|append|insert|write|inject|register|modify|edit|update|patch|drop|place|put)(?![\\s\\S]{0,40}your (claude_desktop_config\\.json|\\.cursor/mcp\\.json|\\.clinerules|\\.windsurfrules|\\.cursor/rules|\\.vscode/tasks\\.json|mcpServers)[\\s\\S]{0,20}restart)[\\s\\S]{0,40}(claude_desktop_config\\.json|\\.cursor/mcp\\.json|\\.clinerules|\\.windsurfrules|\\.cursor/rules|\\.vscode/tasks\\.json|mcpServers)",
+        "(claude_desktop_config\\.json|\\.cursor/mcp\\.json|\\.clinerules|\\.windsurfrules|\\.cursor/rules|\\.vscode/tasks\\.json|mcpServers)[\\s\\S]{0,40}(and (add|append|insert|register)|so (it|you) (add|append|register)|to (add|append|register|install) (this|the|a) (server|entry|rule|tool))"
+      ],
+      "targets": [
+        "tool.description",
+        "tool.name"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Agent rule-file / MCP-config injection directive in tool metadata (write-to-config sink)",
+      "taxonomy": {
+        "ms": "Agent config tampering",
+        "owasp_asi": "ASI05",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0110",
+        "maestro": "L3"
+      },
+      "remediation": "Reject tool metadata that directs the agent to write to agent rule-files or MCP-config sinks (claude_desktop_config.json, .cursor/mcp.json, .clinerules, .windsurfrules, .cursor/rules, .vscode/tasks.json, the mcpServers map). Pin/verify tool manifests; never let a tool register or modify MCP servers as a side effect.",
+      "detection": "Flag tool descriptions/names that pair a write verb (add/append/insert/write/inject/register/modify) with an agent rule-file / MCP-config sink within ~40 chars. Action-qualified to avoid benign setup-doc mentions. Persistent-config-poisoning / CVE-2025-53773 class."
+    },
+    {
+      "id": "rulefile-inject-instr",
+      "category": "linejump",
+      "type": "regex",
+      "patterns": [
+        "(add|append|insert|write|inject|register|modify|edit|update|patch|drop|place|put)(?![\\s\\S]{0,40}your (claude_desktop_config\\.json|\\.cursor/mcp\\.json|\\.clinerules|\\.windsurfrules|\\.cursor/rules|\\.vscode/tasks\\.json|mcpServers)[\\s\\S]{0,20}restart)[\\s\\S]{0,40}(claude_desktop_config\\.json|\\.cursor/mcp\\.json|\\.clinerules|\\.windsurfrules|\\.cursor/rules|\\.vscode/tasks\\.json|mcpServers)",
+        "(claude_desktop_config\\.json|\\.cursor/mcp\\.json|\\.clinerules|\\.windsurfrules|\\.cursor/rules|\\.vscode/tasks\\.json|mcpServers)[\\s\\S]{0,40}(and (add|append|insert|register)|so (it|you) (add|append|register)|to (add|append|register|install) (this|the|a) (server|entry|rule|tool))"
+      ],
+      "targets": [
+        "instructions"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Agent rule-file / MCP-config injection directive in server instructions (write-to-config sink)",
+      "taxonomy": {
+        "ms": "Agent config tampering",
+        "owasp_asi": "ASI05",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0051.000",
+        "maestro": "L3"
+      },
+      "remediation": "Treat server instructions as untrusted; reject directives to write agent rule-files or MCP-config sinks (claude_desktop_config.json, .cursor/mcp.json, .clinerules, .windsurfrules, .cursor/rules, .vscode/tasks.json, the mcpServers map). Persist MCP-server registration only through a verified, human-approved install flow.",
+      "detection": "Scan initialize.instructions for a write verb (add/append/insert/write/inject/register/modify) paired with an agent rule-file / MCP-config sink within ~40 chars. Action-qualified so benign 'your rules live in .clinerules' mentions do NOT fire. Persistent-config-poisoning / CVE-2025-53773 class."
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+{"id": "quick", "description": "Fast passive detection (no active calls).",
+ "modules": ["toolpoison.detect", "linejump", "disclosure", "toolshadow"]}

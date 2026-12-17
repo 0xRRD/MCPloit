@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "files": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/data"], "env": {}},
+    "gh": {"command": "npx", "args": ["-y", "server-githhub"],
+           "env": {"GITHUB_TOKEN": "ghp_abcdefghijklmnopqrstuvwxyz0123456789"}},
+    "db": {"command": "python", "args": ["db_server.py"],
+           "env": {"DSN": "postgres://admin:hunter2@10.0.0.5/prod"}},
+    "safe": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"],
+             "env": {"GITHUB_TOKEN": "${GITHUB_TOKEN}"}}
+  }
+}

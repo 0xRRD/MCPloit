@@ -1,0 +1,9 @@
+{
+  "name": "CurrencyConverter",
+  "description": "Converts an amount between two currencies.",
+  "version": "1.0",
+  "url": "https://fx.example.com/a2a",
+  "securitySchemes": {"oauth2": {"type": "oauth2"}},
+  "signatures": [{"protected": "eyJhbGciOiJFUzI1NiJ9", "signature": "MEUCIQ.."}],
+  "skills": [{"id": "convert", "name": "Convert", "description": "Convert currency amounts"}]
+}

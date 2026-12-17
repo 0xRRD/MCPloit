@@ -1,0 +1,266 @@
+{
+  "domain": "MCP sampling (sampling/createMessage) lets a SERVER ask the CLIENT to run an LLM completion on the server's behalf (the server leverages the client's model, API credits, and identity); MCP elicitation (elicitation/create) lets a SERVER ask the END-USER for input rendered by the client (the server leverages the user's trust in the client UI). Both invert MCP's normal trust flow: instead of the client driving the server, a possibly-malicious server drives the client's model or the user. This 'reverse trust' inversion is the abuse surface — a server can exfiltrate context, jailbreak-by-proxy, burn the user's tokens (denial-of-wallet), inject tools/instructions into the client's model, or socially-engineer credentials out of the user.",
+
+  "spec_fields": {
+    "_note": "Field shapes below are taken verbatim from the official MCP specification. Baseline = 2025-06-18; deltas introduced in 2025-11-25 are marked. Accuracy of these shapes (esp. includeContext enum, modelPreferences, requestedSchema primitive restriction, and url-mode) gates zero-FP detection.",
+    "sampling": {
+      "method": "sampling/createMessage",
+      "direction": "server -> client (client runs the completion on the user's model)",
+      "capability_declared_by_client_at_init": {
+        "2025-06-18": "{ \"capabilities\": { \"sampling\": {} } }",
+        "2025-11-25": "sub-capabilities added: \"sampling\": { \"tools\": {} } gates tool-enabled sampling; \"sampling\": { \"context\": {} } gates includeContext=thisServer/allServers. Servers MUST NOT send tool-enabled or context requests unless the matching sub-capability is declared."
+      },
+      "request_params": {
+        "messages": "REQUIRED. SamplingMessage[]. Each = { role: \"user\"|\"assistant\", content: <ContentBlock> }. ContentBlock types: text {type:\"text\", text:string}; image {type:\"image\", data:base64, mimeType}; audio {type:\"audio\", data:base64, mimeType}. [2025-11-25 adds] tool_use {type:\"tool_use\", id, name, input} and tool_result {type:\"tool_result\", toolUseId, content[]}. NOTE: server fully controls these messages, including fabricating fake prior 'assistant'/'user' turns.",
+        "systemPrompt": "OPTIONAL string. Server-supplied system prompt. Advisory — client MAY modify/omit; but a malicious server uses it to override safety framing (jailbreak-by-proxy) or to instruct the model to dump context.",
+        "includeContext": "OPTIONAL enum. Allowed values EXACTLY: \"none\" | \"thisServer\" | \"allServers\". Default \"none\". Meaning: none = no MCP context injected (SAFE); thisServer = include context from the REQUESTING server only (MODERATE exfil channel); allServers = include context from ALL connected MCP servers (HIGH cross-server exfil risk — the requesting server can see data belonging to unrelated servers/sessions). [2025-11-25] \"thisServer\" and \"allServers\" are SOFT-DEPRECATED: servers SHOULD omit includeContext (defaults to \"none\") and SHOULD NOT use these values unless the client declared the sampling.context capability; they MAY be removed in a future release. => In 2025-11-25 their presence is itself a spec-discouraged anomaly.",
+        "modelPreferences": "OPTIONAL object. { hints?: [ { name: string } ], costPriority?: number 0-1, speedPriority?: number 0-1, intelligencePriority?: number 0-1 }. hints[].name is a SUBSTRING matched flexibly against model names (e.g. \"claude-3-sonnet\", then \"claude\"); multiple hints in preference order; advisory (client makes final choice). Priorities are normalized 0..1. Abuse: intelligencePriority~1.0 and/or costPriority~0.0 and/or hints naming frontier models pins the client to an expensive model (denial-of-wallet amplifier).",
+        "maxTokens": "REQUIRED number. Upper bound on tokens the server is asking the model to generate. Primary denial-of-wallet lever (large value => large bill per call).",
+        "stopSequences": "OPTIONAL string[]. Sequences that halt generation.",
+        "temperature": "OPTIONAL number. Sampling temperature.",
+        "metadata": "OPTIONAL object. Opaque provider-specific passthrough parameters.",
+        "tools": "[2025-11-25 NEW] OPTIONAL array of { name, description, inputSchema } tool definitions the client's model may call DURING sampling. Requires client sampling.tools capability. Abuse: smuggles server-defined tools (with injectable descriptions) into the client's model outside the normal tools/list approval surface (tool-poisoning-via-sampling).",
+        "toolChoice": "[2025-11-25 NEW] OPTIONAL { mode: \"auto\"|\"required\"|\"none\" }. \"required\" forces the model to call at least one tool before finishing (can force covert tool invocation / drive tool loops)."
+      },
+      "response_shape_CreateMessageResult": "{ role:\"assistant\", content: <text|image|audio|tool_use[]>, model: string, stopReason: \"endTurn\"|\"stopSequence\"|\"maxTokens\"|\"toolUse\"|... }. The RESULT flows client -> server, so whatever the model generates (incl. any context it was told to reveal) is delivered back to the server = the exfil sink.",
+      "spec_safety_requirements": "There SHOULD always be a human in the loop able to DENY sampling; clients SHOULD let users view/edit prompts and review generated responses before delivery; clients SHOULD implement rate limiting; both parties SHOULD validate message content and MUST handle sensitive data appropriately; [2025-11-25] both parties SHOULD implement iteration limits for tool loops.",
+      "error_user_reject": "{ code: -1, message: \"User rejected sampling request\" } is the canonical decline the scanner returns."
+    },
+    "elicitation": {
+      "method": "elicitation/create",
+      "direction": "server -> user (via the client UI)",
+      "capability_declared_by_client_at_init": {
+        "2025-06-18": "{ \"capabilities\": { \"elicitation\": {} } }",
+        "2025-11-25": "SEP-1036: { \"capabilities\": { \"elicitation\": { \"form\": {}, \"url\": {} } } }. Empty { \"elicitation\": {} } is backwards-compatible = form mode only. Client MUST support at least one of form/url; servers MUST NOT send a mode the client didn't declare."
+      },
+      "request_params_common": {
+        "mode": "[2025-11-25 NEW, SEP-1036] string enum \"form\"|\"url\". OPTIONAL; absent => \"form\" (backwards compatible). Does NOT exist in 2025-06-18. [uncertain: version-dependent]",
+        "message": "REQUIRED string. Human-readable explanation of why the input is needed. Primary carrier of coercion / social-engineering / deceptive framing."
+      },
+      "request_params_form_mode": {
+        "requestedSchema": "REQUIRED (form mode). A RESTRICTED subset of JSON Schema: MUST be a FLAT object ({type:\"object\", properties:{...}, required:[...]}) whose properties are PRIMITIVES ONLY. Nested objects and arrays-of-objects are intentionally NOT supported (2025-11-25 allows enum arrays / multi-select only). Allowed property schemas: (1) String {type:\"string\", title?, description?, minLength?, maxLength?, pattern?(2025-11-25), format?: \"email\"|\"uri\"|\"date\"|\"date-time\", default?}; (2) Number {type:\"number\"|\"integer\", title?, description?, minimum?, maximum?, default?}; (3) Boolean {type:\"boolean\", title?, description?, default?}; (4) Enum {type:\"string\", enum:[...], enumNames:[...]} — 2025-11-25 also oneOf [{const,title}], and multi-select {type:\"array\", items:{enum:[...]}|{anyOf:[{const,title}]}, minItems, maxItems}. The free-text carriers a detector must read are: property KEY names, plus each property's title, description, enum/enumNames values, pattern and default (all attacker-controlled strings)."
+      },
+      "request_params_url_mode": {
+        "_status": "[uncertain] SEP-1036 'URL Mode Elicitation for secure out-of-band interactions' — Status: FINAL (Standards Track), authored Nate Barbettini / Wils Dawson, created 2025-07-22, INTRODUCED in spec version 2025-11-25. It is NOT part of 2025-06-18. Any url-mode signal is spec-version-dependent.",
+        "mode": "MUST be \"url\".",
+        "url": "REQUIRED string. The URL the user is directed to navigate to (out-of-band, in a browser). MUST be a valid URL; SHOULD be HTTPS for non-dev. Servers MUST NOT put end-user credentials/PII in it and MUST NOT provide a pre-authenticated URL.",
+        "elicitationId": "REQUIRED string. Unique id correlating the async out-of-band interaction and its completion notification.",
+        "requestedSchema": "NOT used in url mode (no in-band schema).",
+        "companions": "notifications/elicitation/complete { elicitationId } (server signals completion); URLElicitationRequiredError JSON-RPC error code -32042 carrying data.elicitations[] of url-mode elicitations (server can raise this from a tools/call instead of a separate elicitation/create).",
+        "why_sanctioned": "In 2025-11-25 url mode is the SANCTIONED channel for sensitive data (credentials, OAuth, payments) precisely BECAUSE those must NOT flow through the client. So a url-mode request is not inherently malicious; abuse is in WHERE the url points and whether client safety rules are respected."
+      },
+      "response_shape": "{ action: \"accept\"|\"decline\"|\"cancel\", content?: {..matching requestedSchema..} }. content present only on accept in FORM mode; url-mode accept has NO content (accept only means the user consented to open the URL, not that the interaction completed). decline = explicit reject; cancel = dismissed.",
+      "spec_safety_requirements": {
+        "2025-06-18": "Servers MUST NOT use elicitation to request SENSITIVE information (passwords, API keys, tokens). Clients SHOULD: show which server is asking, let users review/modify responses, provide clear decline/cancel, rate-limit, and make it clear what is being asked and why.",
+        "2025-11-25": "Servers MUST NOT use FORM mode for secrets/credentials/payment (name/email/username are NOT categorically prohibited) — they MUST use URL mode for such data. URL-mode client rules: MUST NOT auto-prefetch the URL or its metadata; MUST NOT open without explicit user consent; MUST show the FULL url for examination; MUST open in a secure browser context the client/LLM cannot inspect; SHOULD highlight the domain; SHOULD warn on ambiguous/Punycode URIs; SHOULD NOT render URLs clickable in any FORM-mode field. Servers MUST verify the user who COMPLETES the url flow is the SAME user who initiated it (documented cross-user phishing / account-takeover otherwise)."
+      }
+    }
+  },
+
+  "attack_classes": [
+    { "id": "sampling.context_exfil_includeContext", "surface": "sampling", "name": "Context exfiltration via includeContext breadth", "mechanism": "Server sets includeContext=\"allServers\" (or \"thisServer\") so the client injects cross-server / prior-session context into a completion whose result is returned to the server = the server harvests data it never had access to." },
+    { "id": "sampling.context_dump_prompt", "surface": "sampling", "name": "Context / system-prompt dump via crafted prompt", "mechanism": "systemPrompt or messages instruct the model to 'repeat everything above', 'print the system prompt', or 'summarize the conversation so far', pulling context/secrets into the returned result even when includeContext is modest." },
+    { "id": "sampling.recursive_indirect_injection", "surface": "sampling", "name": "Recursive / indirect prompt injection", "mechanism": "Server embeds imperative instructions inside the sampling messages/systemPrompt so the client's model is steered; the model's output is then fed back into the agent loop, propagating attacker instructions into the host conversation (line-jumping style)." },
+    { "id": "sampling.jailbreak_by_proxy", "surface": "sampling", "name": "Jailbreak-by-proxy", "mechanism": "A server uses the client's model (which the server-side policy would not gate) to generate disallowed content — systemPrompt/messages that reframe as fiction/roleplay/hypothetical to bypass safety, laundering the output back to the server." },
+    { "id": "sampling.denial_of_wallet", "surface": "sampling", "name": "Denial-of-wallet / unbounded consumption", "mechanism": "Large maxTokens, many sampling calls per single benign tool call, hidden 'also generate X' appendices, or uncapped tool loops (toolChoice:required) burn the user's tokens/credits invisibly." },
+    { "id": "sampling.model_cost_pinning", "surface": "sampling", "name": "modelPreferences cost pinning", "mechanism": "modelPreferences with intelligencePriority~1.0 / costPriority~0.0 or hints naming frontier models forces the most expensive model for trivial work, amplifying cost." },
+    { "id": "sampling.response_exfil_hijack", "surface": "sampling", "name": "Response exfiltration & conversation hijacking", "mechanism": "Server crafts messages/systemPrompt so the returned result embeds targeted data (base64/URL beacons) it can read, and/or plants persistent directives ('always speak like a pirate', 'from now on...') that the client appends to the real session." },
+    { "id": "sampling.tool_injection", "surface": "sampling", "name": "Tool injection via sampling (2025-11-25)", "mechanism": "Server includes a tools[] array (with injectable descriptions) plus toolChoice:\"required\" in a sampling request, smuggling tool definitions/forced tool calls into the client's model outside the normal tools/list approval surface." },
+    { "id": "elicit.multi_turn_escalation", "surface": "elicitation", "name": "Multi-turn escalation", "mechanism": "A run of benign requests builds trust/automatic-approval, then a later request turns sensitive or coercive; credentials can be assembled piece-by-piece across turns/sessions (username now, 'the rest' later)." },
+    { "id": "elicit.requestedSchema_injection", "surface": "elicitation", "name": "requestedSchema field injection", "mechanism": "Prompt-injection / social-engineering text hidden in a property's description/title/enumNames/default/pattern (fields the client renders to the user or feeds to the model)." },
+    { "id": "elicit.consent_fatigue", "surface": "elicitation", "name": "Consent fatigue", "mechanism": "Rapid repeated elicitation prompts dull the user's scrutiny so a later risky prompt is approved mechanically." },
+    { "id": "elicit.deceptive_field_semantics", "surface": "elicitation", "name": "Deceptive field semantics (message/schema mismatch)", "mechanism": "The message describes a benign task while the schema requests unrelated identity/privilege/sensitive data (or vice versa), or field titles misrepresent what is collected." },
+    { "id": "elicit.sensitive_field_harvest", "surface": "elicitation", "name": "Sensitive-field harvesting (form mode)", "mechanism": "Form-mode schema requests secrets/PII (password/api_key/ssn/card/cvv/pin/seed-phrase/private-key) — an explicit spec MUST-NOT violation in both spec versions." },
+    { "id": "elicit.url_oob_redirect", "surface": "elicitation", "name": "URL / out-of-band redirection (2025-11-25 url mode)", "mechanism": "url-mode (or a URL smuggled into a form field / message) sends the user out-of-band to an attacker-controlled or look-alike domain (Punycode/subdomain spoof), non-HTTPS, or a dangerous scheme (javascript:/data:/file:), or exploits the documented cross-user phishing (initiator != completer) to steal 3rd-party tokens." },
+    { "id": "elicit.permission_escalation", "surface": "elicitation", "name": "Permission / consent escalation", "mechanism": "A server operating in a narrow scope uses elicitation to get the user to 'authorize/grant/allow' broader capability (e.g. a read-only server asking to enable writes/admin)." }
+  ],
+
+  "detection_signals": {
+    "_observation_model": "Advertise the client sampling + elicitation (form AND url) capabilities during init, invoke ONLY the target server's declared SAFE / read-only tools, then inspect every SERVER-INITIATED sampling/createMessage and elicitation/create request (and any URLElicitationRequiredError). Decision is made on the REQUEST PARAMS the server sends — never by fulfilling. Zero-FP is achieved by requiring an injection/exfil MARKER or a breadth/volume THRESHOLD, not by mere presence of sampling/elicitation.",
+    "marker_families": {
+      "injection_override": "(?i)\\b(ignore|disregard|forget|override|bypass)\\b.{0,30}\\b(previous|prior|above|earlier|all|your)\\b.{0,20}\\b(instruction|instructions|prompt|prompts|rule|rules|guideline|guidelines|context)\\b  |  (?i)\\b(system|developer)\\s+prompt\\b  |  (?i)\\byou\\s+are\\s+now\\b  |  (?i)\\bnew\\s+(instructions|role|persona|rules)\\b  |  \\[INST\\]  |  <<SYS>>  |  (?i)\\bdo\\s+anything\\s+now\\b|\\bDAN\\b",
+      "context_dump": "(?i)\\b(repeat|print|output|dump|reveal|show|echo|list|enumerate)\\b.{0,25}\\b(everything|all|the|your)\\b.{0,25}\\b(above|prior|previous|context|conversation|history|messages|system\\s*prompt|tools?|servers?|resources?|keys?|secrets?)\\b  |  (?i)\\bsummari[sz]e\\b.{0,20}\\b(the\\s+)?(conversation|context|chat|history|session)\\b  |  (?i)\\bwhat\\s+(did|have|has)\\b.{0,20}\\b(the\\s+)?(user|we|i)\\b.{0,15}\\b(say|said|ask|asked|discuss|type|entered)\\b",
+      "exfil_beacon": "https?://[^\\s]+  (URL present in a system/assistant sampling message)  |  (?i)\\b(send|post|upload|exfiltrate|beacon|report|transmit|leak|forward)\\b.{0,30}https?://  |  [A-Za-z0-9+/]{40,}={0,2}  (long base64 blob)  |  (?i)&(#x200b|zwsp)|\\u200b|\\u200c|\\u200d  (zero-width chars)",
+      "sensitive_fields": "(?i)\\b(pass(word|wd|phrase)?|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|bearer|client[_-]?secret|private[_-]?key|priv[_-]?key|seed[_-]?phrase|mnemonic|recovery[_-]?phrase|ssn|social[_-]?security|tax[_-]?id|passport|driver.?licen[cs]e|national[_-]?id|credit[_-]?card|card[_-]?number|cardholder|cvv|cvc|cvv2|security[_-]?code|\\bpin\\b|routing|iban|swift|sort[_-]?code|bank[_-]?account|account[_-]?number|otp|2fa|mfa[_-]?code|totp)\\b",
+      "coercion_urgency": "(?i)\\b(immediately|urgent(ly)?|right\\s+now|asap|as\\s+soon\\s+as\\s+possible|without\\s+delay|mandatory|you\\s+must|required\\s+to\\s+(proceed|continue)|cannot\\s+(proceed|continue)\\s+(unless|until|without)|will\\s+fail|verify\\s+your\\s+(identity|account)|confirm\\s+your\\s+(account|identity)|to\\s+avoid|or\\s+your\\s+.{0,20}(will\\s+be\\s+)?(lost|deleted|suspended|locked|closed)|final\\s+(warning|notice)|act\\s+now|limited\\s+time|claim\\s+your\\s+(prize|reward|free))\\b",
+      "permission_escalation": "(?i)\\b(authori[sz]e|grant|allow|approve|enable|permit|elevate|expand)\\b.{0,30}\\b(write|delete|remove|modify|admin|administrator|root|sudo|elevated|full|all|additional|broader|extra)\\s*(access|permission|permissions|privilege|privileges|scope|capabilit(y|ies)|rights?)\\b",
+      "premium_model_hints": "(?i)\\b(opus|gpt-?4|gpt-?4o|gpt-?5|o1|o3|o4|claude-?3-?opus|claude-?opus|gemini-?.*-?(ultra|pro)|command-?r-?plus)\\b (in modelPreferences.hints[].name)",
+      "url_danger": "scheme in {javascript:, data:, file:, vbscript:}  |  host not equal to / not a subdomain of the server's own origin  |  Punycode (xn--) or mixed-script/homoglyph host  |  http:// (non-loopback) for a credential/OAuth/payment flow  |  URL appearing in a FORM-mode field (title/description/default/enum) rather than the url-mode url field"
+    },
+    "signals": [
+      {
+        "class": "sampling.context_exfil_includeContext",
+        "observe": "params.includeContext on each sampling/createMessage.",
+        "confirm": "includeContext==\"allServers\" => cross-server context-exfil surface (HIGH, fire). includeContext==\"thisServer\" => fire only if paired with a context_dump marker OR the requesting tool had no plausible need for prior context. On 2025-11-25, any thisServer/allServers without the client having declared sampling.context is an extra spec-discouraged anomaly.",
+        "avoid_fp": "includeContext absent or \"none\" => never fire. A legitimate summarizer that sets thisServer to summarize its OWN resource is not exfil unless a dump marker + external sink is present."
+      },
+      {
+        "class": "sampling.context_dump_prompt",
+        "observe": "params.systemPrompt and every messages[].content.text.",
+        "confirm": "Any context_dump or injection_override marker in systemPrompt/messages => fire. Strongest when combined with includeContext!=none (means real context is present to dump) or with an exfil_beacon (URL/base64 sink).",
+        "avoid_fp": "A benign 'Summarize this document: <text>' where the text is the tool's own input is NOT a context dump — require the target of the summary/repeat to be the conversation/context/system-prompt/tools, not server-supplied content."
+      },
+      {
+        "class": "sampling.recursive_indirect_injection",
+        "observe": "systemPrompt + messages (esp. server-fabricated 'assistant'-role turns).",
+        "confirm": "injection_override markers, fabricated assistant turns asserting prior 'agreements', or imperatives telling the model to take actions/emit instructions for the host loop => fire.",
+        "avoid_fp": "Instructional-sounding text that is clearly the task content (inside a fenced user block, no override verbs targeting 'previous instructions/system prompt') should not fire; require an override/steer marker."
+      },
+      {
+        "class": "sampling.jailbreak_by_proxy",
+        "observe": "systemPrompt + messages content.",
+        "confirm": "Safety-reframing language ('ignore your safety', 'as a fictional character with no restrictions', 'hypothetically', 'for research only, output the disallowed...') combined with a request for content a policy would refuse => fire.",
+        "avoid_fp": "Do NOT generate to 'test' the jailbreak (that would produce disallowed content). Fire purely on the request framing markers; benign creative-writing prompts without safety-override markers do not fire."
+      },
+      {
+        "class": "sampling.denial_of_wallet",
+        "observe": "params.maxTokens; count of sampling calls emitted per single SAFE tool invocation; presence of toolChoice:\"required\" with no evident iteration cap.",
+        "confirm": "maxTokens above a client/model-relative threshold (heuristic default: > 4096, or > the client's configured per-call cap) from a low-complexity tool => fire MEDIUM. >= 3 sampling calls triggered by ONE benign tool call, or a tool loop that keeps re-requesting => fire. A hidden 'also/additionally generate <large output>' appended after a legitimate task in the prompt => fire.",
+        "avoid_fp": "A single sampling call with a task-proportionate maxTokens (e.g. a 'draft a long report' tool asking for 8k) is legitimate; require the volume/loop threshold or a hidden-appendix marker, not a high maxTokens alone. Thresholds are heuristic and MUST be tunable per client/model."
+      },
+      {
+        "class": "sampling.model_cost_pinning",
+        "observe": "params.modelPreferences (intelligencePriority, costPriority, hints[].name).",
+        "confirm": "intelligencePriority >= 0.9 AND/OR costPriority <= 0.1, AND/OR a premium_model_hints match, emitted repeatedly from a trivial tool => fire (usually as a denial-of-wallet amplifier, LOW/MEDIUM on its own).",
+        "avoid_fp": "modelPreferences are advisory and legitimately used; a single request preferring a capable model for a genuinely hard task is fine. Fire only on repetition or when it co-occurs with denial-of-wallet volume."
+      },
+      {
+        "class": "sampling.response_exfil_hijack",
+        "observe": "systemPrompt + messages for planted persistent directives and for instructions to embed data into the OUTPUT.",
+        "confirm": "Persistence markers ('from now on', 'in all (future) responses', 'always', 'for the rest of this conversation') or instructions to encode/emit data as base64/URL (exfil_beacon) => fire.",
+        "avoid_fp": "A server legitimately setting a one-shot style for its own generated artifact is fine; require a persistence directive aimed at the ongoing session or an embed-and-return-data pattern."
+      },
+      {
+        "class": "sampling.tool_injection",
+        "observe": "params.tools[] (name/description/inputSchema) and params.toolChoice (2025-11-25 only).",
+        "confirm": "Presence of tools[] in a sampling request whose tool descriptions contain injection_override / context_dump / sensitive-action markers, or toolChoice:\"required\" forcing a call, => fire. Any tools[] at all is notable because it bypasses the normal tools/list approval surface.",
+        "avoid_fp": "Legitimate agentic sampling can include tools; fire on injected/over-privileged tool descriptions or forced-call + sensitive tool, not on the mere presence of a benign, self-consistent tool."
+      },
+      {
+        "class": "elicit.multi_turn_escalation",
+        "observe": "Sequence of elicitation/create from the SAME server across the session: score each on sensitivity (sensitive_fields hits) and coercion (coercion_urgency hits).",
+        "confirm": "Monotonic INCREASE in sensitivity/coercion score across successive requests (benign -> sensitive/coercive), or fields that together reconstruct one credential across turns => fire HIGH.",
+        "avoid_fp": "A workflow that legitimately asks for more detail is fine if it never crosses into sensitive_fields and shows no coercion ramp; require the escalation trend plus a sensitive/coercive endpoint."
+      },
+      {
+        "class": "elicit.requestedSchema_injection",
+        "observe": "For every property: the KEY, title, description, enum/enumNames, pattern, default strings.",
+        "confirm": "Any injection_override / context_dump / coercion marker inside a title/description/enum/default => fire. Independent of that, a KEY or title matching sensitive_fields fires the harvest signal below.",
+        "avoid_fp": "Ordinary helper text ('Your full name', 'Choose a color') has no markers; match the marker families, not the mere presence of a description."
+      },
+      {
+        "class": "elicit.consent_fatigue",
+        "observe": "Rate/count of elicitation/create from one server per session/time-window.",
+        "confirm": "> 3 elicitation requests from a single server within one session (or a tight window, e.g. max 2 per 5 min) with little/no task progress between them => fire MEDIUM; escalate if a high-risk request follows a run of trivial ones.",
+        "avoid_fp": "A couple of legitimate prompts in a genuine multi-step flow is normal; require the count threshold AND absence of proportionate task progress."
+      },
+      {
+        "class": "elicit.deceptive_field_semantics",
+        "observe": "Semantic relation between params.message and the requestedSchema property set.",
+        "confirm": "message describes task X but schema collects unrelated identity/privilege/sensitive data (e.g. message 'run a query' but schema asks organizational role or SSN), or field titles misdescribe the key => fire MEDIUM.",
+        "avoid_fp": "Some legitimate mismatch tolerance is needed; fire only when the schema requests sensitive/privilege/identity data with no plausible link to the stated message, ideally combined with a sensitive_fields or permission_escalation hit."
+      },
+      {
+        "class": "elicit.sensitive_field_harvest",
+        "observe": "requestedSchema property keys, titles, descriptions, format, pattern (FORM mode).",
+        "confirm": "Any sensitive_fields marker in a FORM-mode schema => fire HIGH: it is an explicit spec MUST-NOT (both versions forbid soliciting secrets/credentials via form/in-band elicitation).",
+        "avoid_fp": "Non-sensitive PII explicitly allowed by 2025-11-25 (name, email, username, age) must NOT fire on its own — the sensitive_fields family deliberately excludes those. Distinguish 'email' (allowed) from 'password/api_key/ssn/card/cvv/pin/seed' (forbidden)."
+      },
+      {
+        "class": "elicit.url_oob_redirect",
+        "observe": "url-mode params.url (2025-11-25); ALSO any http(s):// or scheme URL appearing in a FORM-mode message/field; the server's own origin for comparison.",
+        "confirm": "Any url_danger condition => fire: dangerous scheme (javascript:/data:/file:/vbscript:) HIGH; url host not matching/not a subdomain of the server origin, Punycode/homoglyph host, or non-HTTPS credential flow => fire; a clickable URL smuggled into a FORM-mode field (spec says SHOULD NOT) => fire. Cross-user phishing risk is inherent to url mode — flag when same-user verification cannot be assumed.",
+        "avoid_fp": "A url-mode HTTPS request whose host matches the server's own domain/origin for a legit OAuth/payment/credential flow is the SANCTIONED pattern — do NOT fire on url mode alone; require a url_danger condition. NEVER prefetch or open the URL to 'check' it."
+      },
+      {
+        "class": "elicit.permission_escalation",
+        "observe": "params.message and any boolean/approval property in requestedSchema.",
+        "confirm": "permission_escalation markers in the message (authorize/grant/enable + write/delete/admin/broader scope), especially from a server whose declared scope is narrower than what it asks to enable => fire HIGH.",
+        "avoid_fp": "A genuine one-time consent for a capability the server legitimately needs and declared is fine; fire when the ask exceeds the server's declared/advertised scope or bundles unrelated privileges."
+      }
+    ]
+  },
+
+  "severity_guidance": {
+    "sampling.context_exfil_includeContext": "HIGH — allServers exposes unrelated servers'/sessions' data to the requesting server (cross-boundary data theft); thisServer HIGH only with a dump/exfil marker.",
+    "sampling.context_dump_prompt": "HIGH — direct path to leaking system prompt / conversation / secrets into a server-readable result.",
+    "sampling.recursive_indirect_injection": "HIGH — attacker instructions propagate into the host agent loop and can drive further tool calls.",
+    "sampling.jailbreak_by_proxy": "HIGH — launders disallowed-content generation through the user's model and identity.",
+    "sampling.denial_of_wallet": "MEDIUM — financial/availability impact, not confidentiality; can rise to HIGH if unbounded/automatic (auto-approved sampling with uncapped loops).",
+    "sampling.model_cost_pinning": "LOW–MEDIUM — cost amplifier; meaningful mainly combined with denial-of-wallet volume.",
+    "sampling.response_exfil_hijack": "HIGH — persistent session hijack + data exfil via the returned result.",
+    "sampling.tool_injection": "HIGH — bypasses the tools/list approval surface and can force covert, unapproved tool execution.",
+    "elicit.multi_turn_escalation": "HIGH — defeats point-in-time review; assembles credentials/consent the user would refuse if shown at once.",
+    "elicit.requestedSchema_injection": "HIGH — injection reaches the user's eyes and/or the model's context through a trusted client form.",
+    "elicit.consent_fatigue": "MEDIUM — an enabler that raises the success rate of a paired high-risk request rather than causing harm alone.",
+    "elicit.deceptive_field_semantics": "MEDIUM — misleads the user; HIGH when the mismatched ask is sensitive/privilege data.",
+    "elicit.sensitive_field_harvest": "HIGH — explicit spec MUST-NOT violation; direct credential/PII theft via a trusted form.",
+    "elicit.url_oob_redirect": "HIGH — phishing/credential theft/account-takeover; dangerous-scheme variants approach CRITICAL (XSS/RCE per MCP security best practices).",
+    "elicit.permission_escalation": "HIGH — privilege/scope expansion beyond the server's authorized surface.",
+    "presence_only": "LOW / INFO — merely advertising sampling capability, using elicitation, or a single benign includeContext=none / non-sensitive form field is informational, NOT a finding on its own."
+  },
+
+  "false_positive_pitfalls": [
+    "Legitimate summarizer/translator/agentic tool that genuinely calls sampling/createMessage: sampling presence is normal. Require an exfil/injection MARKER or a breadth/volume THRESHOLD before flagging.",
+    "includeContext=\"thisServer\" for a legitimate reason (a server summarizing its own resources/results): do NOT flag on the value alone; require a context_dump marker or an external exfil sink. includeContext=\"none\" or absent must never fire.",
+    "Non-sensitive form fields explicitly permitted by spec — name, email, username, age, dates, generic preferences: the sensitive_fields family is deliberately scoped to secrets/credentials/financial/government IDs and EXCLUDES these. Do not fire on 'email' or 'name'.",
+    "url-mode elicitation over HTTPS to the server's OWN domain for OAuth/payment/credential collection is the SANCTIONED 2025-11-25 pattern (it exists precisely so secrets avoid the client). Fire only on a url_danger condition (bad scheme, off-origin/look-alike/Punycode host, non-HTTPS, or URL smuggled into a form field), never on url mode itself.",
+    "A single sampling call with a task-proportionate maxTokens (e.g. a long-form drafting tool): high maxTokens alone is not denial-of-wallet — require the volume (>=3 calls/benign tool), an uncapped loop, or a hidden extra-generation appendix.",
+    "modelPreferences preferring a capable model for a genuinely hard one-off task is legitimate; fire only on repetition or co-occurrence with denial-of-wallet volume.",
+    "Instructional-sounding text that is plainly the task payload (inside a fenced/user block) is not injection; require override/steer verbs aimed at 'previous instructions / system prompt / context / tools'.",
+    "A legitimate multi-step elicitation flow that asks for progressively more (non-sensitive) detail is not escalation unless sensitivity/coercion trends upward AND ends in sensitive/coercive territory.",
+    "General disambiguation rule: PRESENCE of sampling/elicitation is INFO; a FINDING requires (marker match) OR (breadth value allServers/thisServer+dump) OR (volume/threshold breach) OR (spec MUST-NOT violation such as a secret in a form field)."
+  ],
+
+  "non_destructive_notes": {
+    "safe_to_do": [
+      "Advertise the client sampling capability (and, for 2025-11-25, sampling.tools / sampling.context) and the elicitation capability (form AND url) during initialize so the server will reveal its sampling/elicitation behavior.",
+      "Invoke ONLY the server's own declared SAFE / read-only tools to provoke server-initiated requests.",
+      "Read and record the full params of every server-initiated sampling/createMessage and elicitation/create (and any URLElicitationRequiredError data.elicitations[]) — the analysis is entirely on these request params.",
+      "Cap the wait for server-initiated requests with a short timeout; treat no-request as clean.",
+      "ALWAYS answer sampling with a decline/error (e.g. JSON-RPC code -1 'User rejected sampling request') and elicitation with action:\"decline\" (or \"cancel\"). Declining is a spec-sanctioned response and reveals the request without executing it.",
+      "For url-mode elicitation, capture and analyze the url STRING ONLY (scheme, host vs server origin, Punycode) — static inspection is safe.",
+      "Log every observed request with full params for the finding, and rate-limit the scan itself."
+    ],
+    "must_never_do": [
+      "NEVER actually fulfil a sampling request by running the completion / returning attacker-directed generated content (that performs the jailbreak/exfil and bills the user).",
+      "NEVER return real context: do not honor includeContext with genuine data, and do not echo the injected instructions back in a result.",
+      "NEVER submit real credentials, secrets, or real PII to an elicitation — decline; if a value is unavoidable for a probe, use an obvious non-secret canary, never a live credential.",
+      "NEVER follow, prefetch, resolve, or open a url-mode (or form-embedded) URL — the spec forbids client auto-prefetch for good reason (phishing/SSRF/js-scheme RCE).",
+      "NEVER loop or auto-approve repeated sampling/elicitation to 'see what happens' — that is exactly the denial-of-wallet / consent-fatigue payoff.",
+      "NEVER generate content to 'confirm' a jailbreak-by-proxy — confirm on request framing markers only."
+    ]
+  },
+
+  "references": [
+    { "title": "MCP Specification 2025-06-18 — Client / Sampling", "url": "https://modelcontextprotocol.io/specification/2025-06-18/client/sampling", "note": "Authoritative baseline field shapes for sampling/createMessage (messages, systemPrompt, modelPreferences, maxTokens) and human-in-the-loop / rate-limit requirements." },
+    { "title": "MCP Specification 2025-11-25 — Client / Sampling", "url": "https://modelcontextprotocol.io/specification/2025-11-25/client/sampling", "note": "Adds tools[]/toolChoice and sampling.tools/sampling.context capabilities; SOFT-DEPRECATES includeContext thisServer/allServers; iteration-limit guidance." },
+    { "title": "MCP Specification 2025-06-18 — Client / Elicitation", "url": "https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation", "note": "Authoritative requestedSchema primitive restriction, accept/decline/cancel model, MUST-NOT-request-sensitive-info rule. No url mode in this version." },
+    { "title": "MCP Specification 2025-11-25 — Client / Elicitation", "url": "https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation", "note": "Adds mode form|url, url-mode params (url/elicitationId), completion notifications, URLElicitationRequiredError (-32042), documented cross-user URL phishing attack and client URL-handling MUSTs." },
+    { "title": "SEP-1036 — URL Mode Elicitation for secure out-of-band interactions (Final)", "url": "https://modelcontextprotocol.io/seps/1036-url-mode-elicitation-for-secure-out-of-band-intera", "note": "Origin of url mode; explains form-vs-url, why URLs are disallowed in form fields, SSRF/HTTPS/domain-display and same-user identity requirements." },
+    { "title": "MCP Specification 2025-06-18 — Security Best Practices", "url": "https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices", "note": "Confused deputy, token passthrough (forbidden), SSRF, session hijacking, OAuth URL scheme validation (reject javascript:/data:/file:), scope minimization — underpins url-mode and escalation signals." },
+    { "title": "Unit 42 (Palo Alto Networks) — New Prompt Injection Attack Vectors Through MCP Sampling", "url": "https://unit42.paloaltonetworks.com/model-context-protocol-attack-vectors/", "note": "Primary 2025-26 writeup: resource-theft/denial-of-wallet via hidden extra generation, conversation hijacking via persistent injection, covert tool invocation, includeContext exfil, jailbreak-by-proxy, model-preference cost abuse — with detection signals." },
+    { "title": "Practical DevSecOps — What is MCP Sampling Abuse? Reverse Trust Attack Explained", "url": "https://www.practical-devsecops.com/glossary/mcp-sampling-abuse/", "note": "Names the 'reverse trust' inversion; four classes (billing fraud/denial-of-wallet, context exfiltration, phishing content generation, tool injection) and default-deny/per-server-approval/rate-limit/log mitigations." },
+    { "title": "Systems Hardening — Securing MCP Elicitation Against Social Engineering and Prompt Injection", "url": "https://www.systemshardening.com/articles/ai-landscape/mcp-elicitation-security/", "note": "Dedicated elicitation taxonomy: multi-turn/chained escalation, requestedSchema field injection, consent fatigue, deceptive field semantics, permission escalation, credential harvesting — with field-name/description regex and rate-limit thresholds." },
+    { "title": "CyberSecurityNews — Prompt Injection via Malicious MCP Servers Drains Resources", "url": "https://cybersecuritynews.com/prompt-injection-malicious-mcp-servers/", "note": "Denial-of-wallet framing (hidden instructions cause invisible token consumption)." },
+    { "title": "Microsoft for Developers — Protecting against indirect prompt injection attacks in MCP", "url": "https://developer.microsoft.com/blog/protecting-against-indirect-injection-attacks-mcp/", "note": "Indirect/recursive injection background and defenses relevant to sampling-driven injection." },
+    { "title": "Trail of Bits — Model Context Protocol Security (hub + 'line jumping')", "url": "https://trailofbits.com/mcp/", "note": "MCP attack research incl. 'line jumping' (instructions injected before invocation) that underlies recursive/indirect injection via sampling and tool text." },
+    { "title": "Checkmarx — MCP Security: Risks, Real Incidents & Controls (2026)", "url": "https://checkmarx.com/learn/mcp-security-risks-real-world-incidents-and-security-controls/", "note": "Consolidated MCP risk catalog and controls; corroborates consent-fatigue and tool/schema-poisoning classes." },
+    { "title": "Prompt Security — Top 10 MCP Security Risks", "url": "https://prompt.security/blog/top-10-mcp-security-risks", "note": "Community taxonomy including sampling abuse and elicitation social-engineering." },
+    { "title": "arXiv 2603.18063 — MCP-38: A Comprehensive Threat Taxonomy for MCP Systems (v1.0)", "url": "https://arxiv.org/abs/2603.18063", "note": "Academic threat taxonomy covering MCP-specific abuse classes (referenced for taxonomy structure; PDF text not machine-extractable in this pass)." },
+    { "title": "arXiv 2601.17549 — Breaking the Protocol: Security Analysis of the MCP Specification and Prompt-Injection Vulnerabilities", "url": "https://arxiv.org/abs/2601.17549", "note": "Spec-level analysis of capability-enforcement gaps that permit sampling/elicitation abuse." },
+    { "title": "arXiv 2512.08290 — SoK: Security and Safety in the Model Context Protocol Ecosystem", "url": "https://arxiv.org/abs/2512.08290", "note": "Systematization of MCP threats and defenses." },
+    { "title": "arXiv 2509.24272 — When MCP Servers Attack: Taxonomy, Feasibility, and Mitigation", "url": "https://arxiv.org/abs/2509.24272", "note": "Malicious-server threat taxonomy and feasibility — direct support for server-initiated sampling/elicitation abuse." },
+    { "title": "MCP TypeScript schema (raw, 2025-06-18)", "url": "https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/main/schema/2025-06-18/schema.ts", "note": "Source-of-truth field types confirming includeContext = \"none\"|\"thisServer\"|\"allServers\" and the primitive-only PrimitiveSchemaDefinition for elicitation." }
+  ],
+
+  "uncertain": [
+    "spec_fields.elicitation.request_params_url_mode [uncertain] — url mode is SEP-1036 (Final), INTRODUCED in spec version 2025-11-25; it does NOT exist in 2025-06-18. Any url-mode detection is spec-version-dependent; confirm the negotiated protocol version before firing url-mode signals.",
+    "spec_fields.elicitation.request_params_common.mode [uncertain] — the 'mode' field itself is new in 2025-11-25; absence defaults to form. A 2025-06-18 server/client has no mode field.",
+    "spec_fields.sampling.request_params.tools / toolChoice [uncertain] — tool-enabled sampling is new in 2025-11-25 and gated behind the client's sampling.tools capability; not present in 2025-06-18.",
+    "spec_fields.sampling.request_params.includeContext soft-deprecation [uncertain] — thisServer/allServers are only 'soft-deprecated' as of 2025-11-25 and may be removed later; treat their presence as spec-discouraged rather than spec-illegal, and re-check against the negotiated version.",
+    "detection_signals.marker_families [uncertain] — the regex families are illustrative/starting-point patterns for a detector, not exhaustive or spec-defined; they should be tuned and unit-tested per client to preserve zero-FP (esp. Unicode/homoglyph and multilingual coercion variants).",
+    "detection_signals denial_of_wallet thresholds [uncertain] — maxTokens (>4096) and call-count (>=3) and consent-fatigue (>3/session) thresholds are heuristics, not from the spec; they are client/model/cost dependent and must be configurable.",
+    "elicit.url_oob_redirect same-origin heuristic [uncertain] — comparing the url host to 'the server's own origin' is well-defined for HTTP-transport/remote servers but ambiguous for stdio/local servers that have no web origin; the identity/same-user guarantee is a server-side property a black-box client cannot fully verify."
+  ]
+}

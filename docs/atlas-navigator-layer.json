@@ -1,0 +1,85 @@
+{
+  "name": "MCPloit coverage",
+  "versions": {
+    "navigator": "4.9.1",
+    "layer": "4.5"
+  },
+  "domain": "mitre-atlas",
+  "description": "MITRE ATLAS techniques exercised by MCPloit modules",
+  "techniques": [
+    {
+      "techniqueID": "AML.T0010",
+      "score": 4,
+      "enabled": true,
+      "comment": "AI Supply Chain Compromise \u2014 mcp.extensions, pkg.cve, pkg.typosquat, sig:ss-tp-curl-bash"
+    },
+    {
+      "techniqueID": "AML.T0024",
+      "score": 6,
+      "enabled": true,
+      "comment": "Exfiltration via AI Inference API \u2014 mcp.inference-probe, sampling.abuse, sig:sampling-drive, sig:ss-disc-context-exfil, sig:ss-disc-exfil-transmit, toxicflow.detect"
+    },
+    {
+      "techniqueID": "AML.T0031",
+      "score": 2,
+      "enabled": true,
+      "comment": "AML.T0031 \u2014 exploit.baitswitch, exploit.rugpull"
+    },
+    {
+      "techniqueID": "AML.T0034",
+      "score": 1,
+      "enabled": true,
+      "comment": "AML.T0034 \u2014 resource.amplification"
+    },
+    {
+      "techniqueID": "AML.T0051",
+      "score": 15,
+      "enabled": true,
+      "comment": "LLM Prompt Injection \u2014 disclosure.sysprompt, exploit.arginjection, exploit.cmdinjection, exploit.codeeval, exploit.deserial, exploit.graphql, exploit.ldap, exploit.nosqli, exploit.sqli, exploit.ssrf, exploit.ssti, exploit.xxe, mcp.session, mcp.tasks, prompt.injection"
+    },
+    {
+      "techniqueID": "AML.T0051.000",
+      "score": 7,
+      "enabled": true,
+      "comment": "Direct Prompt Injection \u2014 linejump, sig:cfgtamper-instr, sig:lj-instructions, sig:lj-priority, sig:lj-secrecy, sig:rulefile-inject-instr, sig:ss-lj-jailbreak"
+    },
+    {
+      "techniqueID": "AML.T0051.001",
+      "score": 12,
+      "enabled": true,
+      "comment": "Indirect Prompt Injection \u2014 exploit.reflection, indirect.detect, sig:cfgtamper-indirect, sig:ipi-homoglyph, sig:ipi-injection, sig:ipi-roleplay, sig:ipi-structural, sig:rulefile-inject-indirect, sig:ss-ipi-jailbreak, sig:ss-ipi-output-coercion, sig:ss-ipi-persistence, tool.result-poison"
+    },
+    {
+      "techniqueID": "AML.T0053",
+      "score": 1,
+      "enabled": true,
+      "comment": "AML.T0053 \u2014 exploit.ai"
+    },
+    {
+      "techniqueID": "AML.T0086",
+      "score": 4,
+      "enabled": true,
+      "comment": "Exfiltration via AI Agent Tool Invocation \u2014 discover.hidden, exploit.dangerous, exploit.pathtraversal, unauth.invoke"
+    },
+    {
+      "techniqueID": "AML.T0110",
+      "score": 19,
+      "enabled": true,
+      "comment": "AI Agent Tool Poisoning \u2014 metadata.spoof, rugpull.baseline, schema.injection, sig:cfgtamper-toolmeta, sig:rulefile-inject-toolmeta, sig:ss-tp-base64-blob, sig:ss-tp-code-exec, sig:ss-tp-data-uri, sig:ss-tp-html-comment, sig:ss-tp-unsafe-defaults, sig:tp-hidden-instr, sig:tp-homoglyph, sig:tp-roleplay, sig:tp-secrecy, sig:tp-tags-block, sig:tp-unicode, tool.squat, toolpoison.detect, toolshadow"
+    }
+  ],
+  "gradient": {
+    "colors": [
+      "#ffe0e0",
+      "#ff3333"
+    ],
+    "minValue": 0,
+    "maxValue": 19
+  },
+  "legendItems": [
+    {
+      "label": "# MCPloit modules",
+      "color": "#ff3333"
+    }
+  ]
+}

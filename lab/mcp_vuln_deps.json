@@ -1,0 +1,6 @@
+{
+  "mcpServers": {
+    "vuln-pip": {"command": "uvx", "args": ["requests==2.19.1"]},
+    "vuln-npm": {"command": "npx", "args": ["lodash@4.17.4"]}
+  }
+}

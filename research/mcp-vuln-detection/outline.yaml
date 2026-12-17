@@ -1,0 +1,33 @@
+topic: MCP tool vulnerability detection techniques
+description: >
+  Black-box, NON-DESTRUCTIVE detection of injection-class vulnerabilities reachable through an
+  MCP tool/function parameter that flows into a backend sink. For each class we need authoritative
+  probe payloads, per-engine error signatures, and a zero-false-positive behavioral oracle, so
+  MCPloit's Item-9 detector modules (exploit.ssti / exploit.nosqli / exploit.deserial) are accurate
+  and safe. Scanner ethos: only read-only / echo / arithmetic / format-magic probes; a benign
+  control differential must gate every finding.
+execution:
+  output_dir: ./results
+  batch_size: 3
+  items_per_agent: 1
+items:
+  - name: SSTI
+    category: injection
+    description: >
+      Server-Side Template Injection through a tool/function parameter that flows into a server-side
+      template engine. Need a unique-arithmetic differential oracle (evaluate a rare product across
+      Jinja2/Twig/Freemarker/ERB/Velocity/Smarty/Mako/Handlebars syntaxes) that distinguishes
+      evaluation from mere reflection, plus per-engine template error signatures. Non-destructive only.
+  - name: NoSQL Injection
+    category: injection
+    description: >
+      NoSQL injection through a tool/function parameter that flows into a document/KV database query
+      (MongoDB, CouchDB, Redis). Need boolean-differential true/false operator payload pairs (string
+      and operator-object contexts) and engine-specific error signatures. Read-only proofs only.
+  - name: Insecure Deserialization
+    category: injection
+    description: >
+      Insecure deserialization where a tool/function parameter is deserialized by a backend. Need a
+      SAFE attack-surface proof (error-based, NO gadget execution) via format-magic bytes/prefixes and
+      deserializer-specific error signatures across Java / Python-pickle / PHP / Ruby-Marshal /
+      .NET-BinaryFormatter / Node. Never send an executing gadget.

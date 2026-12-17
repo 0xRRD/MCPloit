@@ -1,0 +1,11 @@
+site_name: MCPloit
+site_description: Authorized MCP/agent exploitation framework
+theme: { name: readthedocs }
+nav:
+  - Getting started: GETTING-STARTED.md
+  - Extending MCPloit: BYOE-GUIDE.md
+  - Threat model: THREAT-MODEL.md
+  - Running the UI: RUNNING-THE-UI.md
+  - Framework mapping: FRAMEWORK-MAPPING.md
+  - Attack matrix: MCP-ATTACK-MATRIX.md
+docs_dir: docs

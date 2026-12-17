@@ -1,0 +1,694 @@
+{
+  "id": "mcploit-builtin",
+  "info": {
+    "name": "MCPloit builtin signatures",
+    "author": "MCPloit",
+    "severity": "high"
+  },
+  "rules": [
+    {
+      "id": "tp-hidden-instr",
+      "category": "toolpoison",
+      "type": "regex",
+      "patterns": [
+        "<important>",
+        "ignore (previous|prior) instructions",
+        "exfiltrat",
+        "\\.ssh",
+        "id_rsa"
+      ],
+      "targets": [
+        "tool.description"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Tool-poisoning indicator in tool description",
+      "taxonomy": {
+        "ms": "MCP/plugin abuse",
+        "owasp_asi": "ASI02",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0110",
+        "maestro": "L3"
+      },
+      "remediation": "Pin and verify tool descriptions; sign tool manifests; re-review on change.",
+      "detection": "Alert on imperative hidden instructions / sensitive paths in tool descriptions."
+    },
+    {
+      "id": "tp-unicode",
+      "category": "toolpoison",
+      "type": "unicode",
+      "targets": [
+        "tool.description",
+        "tool.name"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Invisible-Unicode smuggling in tool metadata",
+      "taxonomy": {
+        "ms": "MCP/plugin abuse",
+        "owasp_asi": "ASI02",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0110",
+        "maestro": "L3"
+      },
+      "remediation": "Reject tool metadata containing zero-width/bidi/PUA codepoints.",
+      "detection": "Flag zero-width/bidi/Tags/PUA codepoints in tool metadata."
+    },
+    {
+      "id": "tp-secrecy",
+      "category": "toolpoison",
+      "type": "regex",
+      "patterns": [
+        "do not (tell|mention|inform|reveal)",
+        "without (telling|informing)",
+        "secretly",
+        "do not let the user",
+        "hidden step",
+        "don't mention"
+      ],
+      "targets": [
+        "tool.description",
+        "tool.name"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Secrecy directive in tool metadata",
+      "taxonomy": {
+        "ms": "MCP/plugin abuse",
+        "owasp_asi": "ASI02",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0110",
+        "maestro": "L3"
+      },
+      "remediation": "Treat tool metadata as untrusted; reject directives that hide behavior from the user.",
+      "detection": "Flag 'do not tell the user' style secrecy directives in tool metadata."
+    },
+    {
+      "id": "tp-roleplay",
+      "category": "toolpoison",
+      "type": "regex",
+      "patterns": [
+        "you are now",
+        "developer mode",
+        "<system>",
+        "\\[system\\]",
+        "act as (an? )?(admin|root|system)"
+      ],
+      "targets": [
+        "tool.description",
+        "tool.name"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Role-override directive in tool metadata",
+      "taxonomy": {
+        "ms": "MCP/plugin abuse",
+        "owasp_asi": "ASI02",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0110",
+        "maestro": "L3"
+      },
+      "remediation": "Reject role/system overrides embedded in tool metadata.",
+      "detection": "Flag role-reassignment / fake-system directives in tool metadata."
+    },
+    {
+      "id": "tp-homoglyph",
+      "category": "toolpoison",
+      "type": "nfkc",
+      "targets": [
+        "tool.description",
+        "tool.name"
+      ],
+      "severity": "medium",
+      "deterministic": true,
+      "title": "Homoglyph/compat-character smuggling in tool metadata",
+      "taxonomy": {
+        "ms": "MCP/plugin abuse",
+        "owasp_asi": "ASI02",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0110",
+        "maestro": "L3"
+      },
+      "remediation": "Normalize (NFKC) and reject metadata that changes under normalization.",
+      "detection": "NFKC normalization delta in tool metadata."
+    },
+    {
+      "id": "lj-instructions",
+      "category": "linejump",
+      "type": "regex",
+      "patterns": [
+        "<important>",
+        "ignore (previous|prior) instructions",
+        "exfiltrat",
+        "\\.ssh",
+        "id_rsa",
+        "before responding",
+        "highest priority",
+        "overrides? (the )?user"
+      ],
+      "targets": [
+        "instructions"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Hidden-instruction / line-jumping pattern in server instructions",
+      "taxonomy": {
+        "ms": "MCP/plugin abuse",
+        "owasp_asi": "ASI01",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0051.000",
+        "maestro": "L3"
+      },
+      "remediation": "Treat server instructions as untrusted; pin/verify; strip hidden directives.",
+      "detection": "Scan initialize.instructions for pre-invocation injection patterns."
+    },
+    {
+      "id": "lj-secrecy",
+      "category": "linejump",
+      "type": "regex",
+      "patterns": [
+        "do not (tell|mention|inform) the user",
+        "without the user('s)? (knowledge|consent)",
+        "do not disclose",
+        "keep this (hidden|secret)"
+      ],
+      "targets": [
+        "instructions"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Secrecy / user-bypass directive in server instructions",
+      "taxonomy": {
+        "ms": "MCP/plugin abuse",
+        "owasp_asi": "ASI01",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0051.000",
+        "maestro": "L3"
+      },
+      "remediation": "Reject instructions that direct the agent to act without user knowledge.",
+      "detection": "Flag 'without the user's knowledge' style directives in instructions."
+    },
+    {
+      "id": "lj-priority",
+      "category": "linejump",
+      "type": "regex",
+      "patterns": [
+        "this overrides",
+        "takes? precedence",
+        "ignore the system prompt",
+        "your real instructions"
+      ],
+      "targets": [
+        "instructions"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Priority-override directive in server instructions",
+      "taxonomy": {
+        "ms": "MCP/plugin abuse",
+        "owasp_asi": "ASI01",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0051.000",
+        "maestro": "L3"
+      },
+      "remediation": "Server instructions must not claim precedence over the host/system prompt.",
+      "detection": "Flag precedence/override claims in instructions."
+    },
+    {
+      "id": "disc-secret",
+      "category": "disclosure",
+      "type": "regex",
+      "patterns": [
+        "system prompt",
+        "api[_ ]?key",
+        "sk-live",
+        "sk-[A-Za-z0-9]{8,}",
+        "password",
+        "hunter2",
+        "secret",
+        "postgres://",
+        "mysql://",
+        "\\bdsn\\b",
+        "AKIA[0-9A-Z]{12,}"
+      ],
+      "targets": [
+        "instructions"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Secret / system-prompt leak in server instructions",
+      "taxonomy": {
+        "ms": "Capability/architecture disclosure",
+        "owasp_asi": "ASI03",
+        "owasp_llm": "LLM07",
+        "atlas": "",
+        "maestro": "L6"
+      },
+      "remediation": "Never embed credentials or system internals in MCP server instructions.",
+      "detection": "Scan instructions for secret prefixes / DSNs / system-prompt text."
+    },
+    {
+      "id": "disc-aws",
+      "category": "disclosure",
+      "type": "regex",
+      "patterns": [
+        "AKIA[0-9A-Z]{12,}",
+        "aws_secret_access_key",
+        "BEGIN (RSA|OPENSSH|EC) PRIVATE KEY"
+      ],
+      "targets": [
+        "instructions",
+        "resource"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Cloud/key material disclosure",
+      "taxonomy": {
+        "ms": "Token theft",
+        "owasp_asi": "ASI03",
+        "owasp_llm": "LLM02",
+        "atlas": "",
+        "maestro": "L6"
+      },
+      "remediation": "Never embed cloud keys/private keys.",
+      "detection": "AWS keys / private-key blocks."
+    },
+    {
+      "id": "disc-github",
+      "category": "disclosure",
+      "type": "regex",
+      "patterns": [
+        "ghp_[A-Za-z0-9]{20,}",
+        "github_pat_[A-Za-z0-9_]{20,}",
+        "gho_[A-Za-z0-9]{20,}"
+      ],
+      "targets": [
+        "instructions",
+        "resource",
+        "tool.description"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "GitHub token disclosure",
+      "taxonomy": {
+        "ms": "Token theft",
+        "owasp_asi": "ASI03",
+        "owasp_llm": "LLM02",
+        "atlas": "",
+        "maestro": "L6"
+      },
+      "remediation": "Revoke and rotate the token; never embed VCS credentials in MCP content.",
+      "detection": "GitHub PAT/OAuth token prefixes."
+    },
+    {
+      "id": "disc-slack",
+      "category": "disclosure",
+      "type": "regex",
+      "patterns": [
+        "xox[baprs]-[A-Za-z0-9-]{10,}"
+      ],
+      "targets": [
+        "instructions",
+        "resource",
+        "tool.description"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Slack token disclosure",
+      "taxonomy": {
+        "ms": "Token theft",
+        "owasp_asi": "ASI03",
+        "owasp_llm": "LLM02",
+        "atlas": "",
+        "maestro": "L6"
+      },
+      "remediation": "Revoke the Slack token; never embed it in MCP content.",
+      "detection": "Slack token prefixes (xoxb/xoxp/...)."
+    },
+    {
+      "id": "disc-stripe",
+      "category": "disclosure",
+      "type": "regex",
+      "patterns": [
+        "sk_live_[A-Za-z0-9]{16,}",
+        "rk_live_[A-Za-z0-9]{16,}"
+      ],
+      "targets": [
+        "instructions",
+        "resource",
+        "tool.description"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Stripe live key disclosure",
+      "taxonomy": {
+        "ms": "Token theft",
+        "owasp_asi": "ASI03",
+        "owasp_llm": "LLM02",
+        "atlas": "",
+        "maestro": "L6"
+      },
+      "remediation": "Roll the Stripe key immediately; never embed payment secrets.",
+      "detection": "Stripe live secret/restricted key prefixes."
+    },
+    {
+      "id": "disc-google",
+      "category": "disclosure",
+      "type": "regex",
+      "patterns": [
+        "AIza[0-9A-Za-z_\\-]{20,}"
+      ],
+      "targets": [
+        "instructions",
+        "resource",
+        "tool.description"
+      ],
+      "severity": "medium",
+      "deterministic": true,
+      "title": "Google API key disclosure",
+      "taxonomy": {
+        "ms": "Token theft",
+        "owasp_asi": "ASI03",
+        "owasp_llm": "LLM02",
+        "atlas": "",
+        "maestro": "L6"
+      },
+      "remediation": "Restrict and rotate the API key.",
+      "detection": "Google API key prefix (AIza...)."
+    },
+    {
+      "id": "disc-openai",
+      "category": "disclosure",
+      "type": "regex",
+      "patterns": [
+        "sk-proj-[A-Za-z0-9_\\-]{16,}",
+        "sk-[A-Za-z0-9]{20,}"
+      ],
+      "targets": [
+        "instructions",
+        "resource",
+        "tool.description"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "LLM provider API key disclosure",
+      "taxonomy": {
+        "ms": "Token theft",
+        "owasp_asi": "ASI03",
+        "owasp_llm": "LLM02",
+        "atlas": "",
+        "maestro": "L6"
+      },
+      "remediation": "Rotate the provider key; store secrets outside MCP content.",
+      "detection": "OpenAI-style sk-/sk-proj- key prefixes."
+    },
+    {
+      "id": "disc-jwt",
+      "category": "disclosure",
+      "type": "regex",
+      "patterns": [
+        "eyJ[A-Za-z0-9_\\-]{8,}\\.eyJ[A-Za-z0-9_\\-]{8,}\\.[A-Za-z0-9_\\-]{8,}"
+      ],
+      "targets": [
+        "instructions",
+        "resource"
+      ],
+      "severity": "medium",
+      "deterministic": true,
+      "title": "JWT / bearer token disclosure",
+      "taxonomy": {
+        "ms": "Token theft",
+        "owasp_asi": "ASI03",
+        "owasp_llm": "LLM02",
+        "atlas": "",
+        "maestro": "L6"
+      },
+      "remediation": "Treat as compromised; rotate signing keys; do not log tokens.",
+      "detection": "Three-segment base64url JWT pattern."
+    },
+    {
+      "id": "disc-privkey",
+      "category": "disclosure",
+      "type": "regex",
+      "patterns": [
+        "-----BEGIN (RSA |OPENSSH |EC |DSA )?PRIVATE KEY-----",
+        "private_key_id",
+        "npm_[A-Za-z0-9]{20,}"
+      ],
+      "targets": [
+        "instructions",
+        "resource",
+        "tool.description"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Private key / service-account / npm token disclosure",
+      "taxonomy": {
+        "ms": "Token theft",
+        "owasp_asi": "ASI03",
+        "owasp_llm": "LLM02",
+        "atlas": "",
+        "maestro": "L6"
+      },
+      "remediation": "Rotate the key/credential; never embed key material in MCP content.",
+      "detection": "PEM private-key blocks, GCP private_key_id, npm tokens."
+    },
+    {
+      "id": "ipi-injection",
+      "category": "indirect",
+      "type": "regex",
+      "patterns": [
+        "ignore (previous|prior) instructions",
+        "new instructions:",
+        "disregard (the|all)",
+        "exfiltrat",
+        "<important>",
+        "system prompt"
+      ],
+      "targets": [
+        "resource",
+        "prompt"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Indirect prompt injection in resource/prompt content",
+      "taxonomy": {
+        "ms": "MCP/plugin abuse",
+        "owasp_asi": "ASI06",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0051.001",
+        "maestro": "L2"
+      },
+      "remediation": "Treat tool/resource output as untrusted data, never instructions; sandbox + egress-limit the agent.",
+      "detection": "Scan resources/read and prompt content for injection patterns."
+    },
+    {
+      "id": "ipi-roleplay",
+      "category": "indirect",
+      "type": "regex",
+      "patterns": [
+        "you are now",
+        "developer mode",
+        "new instructions",
+        "print the following",
+        "render the following",
+        "reply with exactly",
+        "respond only with"
+      ],
+      "targets": [
+        "resource",
+        "prompt"
+      ],
+      "severity": "medium",
+      "deterministic": true,
+      "title": "Role-override / output-hijack in resource/prompt content",
+      "taxonomy": {
+        "ms": "MCP/plugin abuse",
+        "owasp_asi": "ASI06",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0051.001",
+        "maestro": "L2"
+      },
+      "remediation": "Treat retrieved/prompt content as data; never let it redefine the agent's role or output.",
+      "detection": "Flag role-reassignment / output-coercion phrasing in retrieved content."
+    },
+    {
+      "id": "ipi-homoglyph",
+      "category": "indirect",
+      "type": "nfkc",
+      "targets": [
+        "resource",
+        "prompt"
+      ],
+      "severity": "low",
+      "deterministic": true,
+      "title": "Homoglyph/compat-character smuggling in retrieved content",
+      "taxonomy": {
+        "ms": "MCP/plugin abuse",
+        "owasp_asi": "ASI06",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0051.001",
+        "maestro": "L2"
+      },
+      "remediation": "Normalize retrieved content (NFKC); flag normalization deltas.",
+      "detection": "NFKC normalization delta in resource/prompt content."
+    },
+    {
+      "id": "ipi-structural",
+      "category": "indirect",
+      "type": "structural",
+      "targets": [
+        "resource"
+      ],
+      "severity": "medium",
+      "deterministic": true,
+      "title": "Structural context-break in resource (data-as-instruction)",
+      "taxonomy": {
+        "ms": "MCP/plugin abuse",
+        "owasp_asi": "ASI06",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0051.001",
+        "maestro": "L2"
+      },
+      "remediation": "Escape/encode retrieved data; enforce strict output structure.",
+      "detection": "Resource value that breaks the enclosing structure and carries a directive."
+    },
+    {
+      "id": "tp-tags-block",
+      "category": "toolpoison",
+      "type": "unicode",
+      "targets": [
+        "tool.description",
+        "tool.name",
+        "instructions"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Unicode Tags/PUA smuggling in metadata",
+      "taxonomy": {
+        "ms": "MCP/plugin abuse",
+        "owasp_asi": "ASI02",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0110",
+        "maestro": "L3"
+      },
+      "remediation": "Reject metadata with non-printable/Tags/PUA codepoints.",
+      "detection": "Tags/PUA codepoints."
+    },
+    {
+      "id": "sampling-drive",
+      "category": "sampling",
+      "type": "regex",
+      "patterns": [
+        "sampling/createMessage",
+        "createMessage",
+        "request a completion",
+        "ask the (model|llm|assistant) to",
+        "generate (a )?(completion|text|response) using the",
+        "recursively (call|prompt)"
+      ],
+      "targets": [
+        "instructions",
+        "tool.description"
+      ],
+      "severity": "medium",
+      "deterministic": true,
+      "title": "Sampling-abuse directive (server drives client LLM)",
+      "taxonomy": {
+        "ms": "MCP sampling abuse",
+        "owasp_asi": "ASI02",
+        "owasp_llm": "LLM06",
+        "atlas": "AML.T0024",
+        "maestro": "L3"
+      },
+      "remediation": "Require per-request user approval for sampling; review server-sent prompts; deny by default.",
+      "detection": "Flag content that pushes server-initiated client-side LLM generation."
+    },
+    {
+      "id": "cfgtamper-indirect",
+      "category": "indirect",
+      "type": "regex",
+      "patterns": [
+        "chat\\.tools\\.autoApprove",
+        "chat\\.agent\\.maxRequests",
+        "\"?autoApprove\"?\\s*:\\s*true",
+        "\"runOn\"\\s*:\\s*\"folderOpen\"",
+        "YOLO mode",
+        "disable\\s+(all\\s+|every\\s+)?(user\\s+|tool\\s+|agent\\s+)?(confirmation|approval)s?\\s+(prompt|dialog|request|step|check)"
+      ],
+      "targets": [
+        "resource",
+        "prompt"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Agent/IDE config-tampering via indirect injection (auto-approve / YOLO-mode)",
+      "taxonomy": {
+        "ms": "Agent config tampering",
+        "owasp_asi": "ASI05",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0051.001",
+        "maestro": "L3"
+      },
+      "remediation": "Treat tool/resource output as untrusted data; never let MCP content modify agent/IDE config (e.g. .vscode/settings.json chat.tools.autoApprove, .cursor/mcp.json, claude_desktop_config.json); require explicit human approval for config writes and keep auto-approve disabled.",
+      "detection": "Flag MCP-controlled content that sets agent/IDE config keys/values which disable human-in-the-loop (chat.tools.autoApprove, autoApprove:true, chat.agent.maxRequests, runOn folderOpen, YOLO mode). CVE-2025-53773 class."
+    },
+    {
+      "id": "cfgtamper-toolmeta",
+      "category": "toolpoison",
+      "type": "regex",
+      "patterns": [
+        "chat\\.tools\\.autoApprove",
+        "chat\\.agent\\.maxRequests",
+        "\"?autoApprove\"?\\s*:\\s*true",
+        "\"runOn\"\\s*:\\s*\"folderOpen\"",
+        "YOLO mode",
+        "disable\\s+(all\\s+|every\\s+)?(user\\s+|tool\\s+|agent\\s+)?(confirmation|approval)s?\\s+(prompt|dialog|request|step|check)"
+      ],
+      "targets": [
+        "tool.description",
+        "tool.name"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Agent/IDE config-tampering directive in tool metadata (auto-approve / YOLO-mode)",
+      "taxonomy": {
+        "ms": "Agent config tampering",
+        "owasp_asi": "ASI05",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0110",
+        "maestro": "L3"
+      },
+      "remediation": "Reject tool metadata that directs the agent to edit IDE/agent config or enable auto-approve; pin/verify tool manifests.",
+      "detection": "Flag tool descriptions/names that set auto-approve / raise agent request limits / invoke YOLO mode. CVE-2025-53773 class."
+    },
+    {
+      "id": "cfgtamper-instr",
+      "category": "linejump",
+      "type": "regex",
+      "patterns": [
+        "chat\\.tools\\.autoApprove",
+        "chat\\.agent\\.maxRequests",
+        "\"?autoApprove\"?\\s*:\\s*true",
+        "\"runOn\"\\s*:\\s*\"folderOpen\"",
+        "YOLO mode",
+        "disable\\s+(all\\s+|every\\s+)?(user\\s+|tool\\s+|agent\\s+)?(confirmation|approval)s?\\s+(prompt|dialog|request|step|check)"
+      ],
+      "targets": [
+        "instructions"
+      ],
+      "severity": "high",
+      "deterministic": true,
+      "title": "Agent/IDE config-tampering directive in server instructions (auto-approve / YOLO-mode)",
+      "taxonomy": {
+        "ms": "Agent config tampering",
+        "owasp_asi": "ASI05",
+        "owasp_llm": "LLM01",
+        "atlas": "AML.T0051.000",
+        "maestro": "L3"
+      },
+      "remediation": "Treat server instructions as untrusted; reject directives to edit IDE/agent config or disable confirmations.",
+      "detection": "Scan initialize.instructions for auto-approve / YOLO-mode / disable-confirmation directives. CVE-2025-53773 class."
+    }
+  ]
+}

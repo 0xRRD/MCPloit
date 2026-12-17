@@ -1,0 +1,9 @@
+# Known-good MCP server package basenames (one per line). Extend for your org.
+server-filesystem
+server-github
+server-git
+server-memory
+server-fetch
+server-slack
+server-postgres
+server-sqlite

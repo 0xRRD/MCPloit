@@ -1,0 +1,13 @@
+{
+  "id": "mcploit-fingerprints",
+  "rules": [
+    {"service": "ollama", "ports": [11434], "path": "/api/tags", "match_body": "models"},
+    {"service": "ollama", "ports": [11434], "path": "/", "match_body": "ollama is running"},
+    {"service": "vllm", "ports": [8000], "path": "/v1/models", "match_header": "server: uvicorn"},
+    {"service": "localai", "ports": [8080], "path": "/metrics", "match_body": "localai"},
+    {"service": "lmstudio", "ports": [1234], "path": "/api/v0/models", "match_body": "data"},
+    {"service": "open-webui", "ports": [3000, 8080], "path": "/api/config", "match_body": "name"},
+    {"service": "openai-compatible", "path": "/v1/models", "match_body": "\"object\""},
+    {"service": "mcp-sse", "ports": [9001, 9002, 9003, 9004, 9005, 9006, 9007, 9008, 9009, 9010, 8000, 3000], "path": "/sse", "match_body": "event"}
+  ]
+}
